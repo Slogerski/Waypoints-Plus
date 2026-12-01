@@ -4,10 +4,7 @@ import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
 import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -15,27 +12,38 @@ import java.util.function.Consumer;
 final class WaypointPresetList extends ClickableWidget {
     private static final int ROW_HEIGHT = 26;
     private final TextRenderer textRenderer;
-    private final Runnable saveFavorite;
-    private List<Preset> presets;
+    private final Consumer<WaypointPreset> onStar;
+    private final List<Preset> presets;
+    private final String defaultPreset;
     private final Consumer<String> onSelection;
     private String selected = "default";
     private int scroll;
     private boolean draggingScrollbar;
 
-    WaypointPresetList(TextRenderer textRenderer, int x, int y, int width, int height, Runnable saveFavorite,
+    WaypointPresetList(TextRenderer textRenderer, int x, int y, int width, int height, Consumer<WaypointPreset> onStar,
                        String selected, Consumer<String> onSelection) {
         super(x, y, width, height, Text.literal(UiText.get("Presets", "Szablony")));
         this.textRenderer = textRenderer;
-        this.saveFavorite = saveFavorite;
+        this.onStar = onStar;
         this.selected = selected;
         this.onSelection = onSelection;
-        refreshPresets();
+        presets = WaypointPresetStore.list().stream().map(preset -> new Preset(preset,
+                new PresetIconArt(preset.item))).toList();
+        defaultPreset = PresetPreferences.defaultId(WaypointsPlusClient.config().settings());
     }
 
-    private void refreshPresets() {
-        presets = WaypointPresetStore.list().stream().map(preset -> new Preset(preset,
-                new ItemStack(Registries.ITEM.get(new Identifier(WaypointPreset.displayItem(preset.item)))))).toList();
-        scroll = Math.min(scroll, maxScroll());
+    int scrollPosition() { return scroll; }
+
+    void restoreScroll(int value) {
+        if (value < 0) {
+            value = 0;
+            for (int i = 0; i < presets.size(); i++) {
+                if (!selected.equals(presets.get(i).data().id)) continue;
+                value = i * ROW_HEIGHT - Math.max(0, (listBottom() - listTop() - ROW_HEIGHT) / 2);
+                break;
+            }
+        }
+        scroll = Math.max(0, Math.min(maxScroll(), value));
     }
 
     private int getRight() { return getX() + getWidth(); }
@@ -68,12 +76,16 @@ final class WaypointPresetList extends ClickableWidget {
                     && mouseY < Math.min(rowY + ROW_HEIGHT - 3, listBottom());
             GuiPalette.input(context, left, rowY, right - left, ROW_HEIGHT - 3,
                     selectedRow ? 0xFFB8BCC2 : hoveredRow ? 0xFF757575 : 0xFF322A2A);
-            if (selectedRow) context.fill(left + 1, rowY + 3, left + 3, rowY + ROW_HEIGHT - 6, 0xFFD7DADF);
-            context.drawItem(preset.icon(), left + 5, rowY + 3);
-            String label = textRenderer.trimToWidth(preset.data().name, Math.max(0, right - left - (saveFavorite == null ? 29 : 43)));
+            int marker = PresetPreferences.marker(selectedRow, defaultPreset.equals(preset.data().id));
+            if (marker != 0) {
+                context.fill(left + 1, rowY + 2, left + 2, rowY + ROW_HEIGHT - 5, marker);
+                context.fill(left + 2, rowY + 3, left + 3, rowY + ROW_HEIGHT - 6, marker);
+            }
+            preset.icon().draw(context, left + 5, rowY + 3);
+            String label = textRenderer.trimToWidth(preset.data().displayName(), Math.max(0, right - left - (onStar == null ? 29 : 43)));
             context.drawTextWithShadow(textRenderer, label, left + 25, rowY + 7, selectedRow ? 0xFFFFFFFF : 0xFFB0B0B0);
             boolean favorite = preset.data().favorite;
-            if (saveFavorite != null) context.drawCenteredTextWithShadow(textRenderer, favorite ? "★" : "☆", right - 10, rowY + 7,
+            if (onStar != null) context.drawCenteredTextWithShadow(textRenderer, favorite ? "★" : "☆", right - 10, rowY + 7,
                     favorite ? 0xFFF1CE67 : 0xFF999999);
         }
         context.disableScissor();
@@ -100,17 +112,8 @@ final class WaypointPresetList extends ClickableWidget {
         if (mouseY >= rowY + ROW_HEIGHT - 3 || mouseX < getX() + 6) return false;
         int right = getRight() - (maxScroll() > 0 ? 10 : 6);
         if (mouseX >= right) return false;
-        if (saveFavorite != null && mouseX >= right - 20) {
-            WaypointPreset preset = presets.get(index).data();
-            if ("default".equals(preset.id)) {
-                WaypointSettings settings = WaypointsPlusClient.config().settings();
-                settings.defaultPresetFavorite = !settings.defaultPresetFavorite;
-                saveFavorite.run();
-            } else {
-                WaypointPresetStore.favorite(preset.id, !preset.favorite);
-            }
-            refreshPresets();
-            scroll = 0;
+        if (onStar != null && mouseX >= right - 20) {
+            onStar.accept(presets.get(index).data());
         } else {
             selected = presets.get(index).data().id;
             onSelection.accept(selected);
@@ -146,5 +149,5 @@ final class WaypointPresetList extends ClickableWidget {
         appendDefaultNarrations(builder);
     }
 
-    private record Preset(WaypointPreset data, ItemStack icon) { }
+    private record Preset(WaypointPreset data, PresetIconArt icon) { }
 }

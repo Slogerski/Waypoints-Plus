@@ -1,9 +1,9 @@
 package pl.slogerski.waypointsplus.fabric;
 
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.network.chat.Component;
 import org.joml.Matrix4f;
-import com.mojang.blaze3d.vertex.PoseStack;
 import pl.slogerski.waypointsplus.core.Waypoint;
 import pl.slogerski.waypointsplus.core.WaypointAppearance;
 
@@ -29,12 +29,13 @@ final class WaypointLabel {
     private double radius;
     private double contentRadius;
     private PanelQuad[] panels = new PanelQuad[0];
+    private TextRenderable[] panelParts;
 
     WaypointLabel(Waypoint waypoint, double x, double y, double z, WaypointPreset preset) {
         this.waypoint = waypoint;
         waypointColor = parseArgb(waypoint.colorArgb());
         this.preset = preset;
-        classic = preset == null || WaypointPreset.DEFAULT_ICON_ID.equals(preset.id);
+        classic = preset == null || preset.classicIcon();
         layout = classic ? null : new WaypointPresetLayout();
         coordinates = Math.round(x - 0.5) + " " + Math.round(y) + " " + Math.round(z - 0.5);
         int count = classic ? 1 : 4;
@@ -56,6 +57,7 @@ final class WaypointLabel {
             textSetting = settings.textArgb; markerSetting = settings.markerArgb;
             tintSetting = settings.markerTintPercent; matchText = settings.matchTextToBorder;
             marker = marker(markerSetting);
+            panelParts = null;
             textColor = matchText ? marker : textSetting;
             background = backgroundEnabled
                     ? WaypointAppearance.backgroundArgb(waypoint, backgroundSetting, marker, tintSetting) : 0;
@@ -145,15 +147,16 @@ final class WaypointLabel {
     }
 
     void drawPanel(Font renderer, net.minecraft.client.renderer.OrderedSubmitNodeCollector queue) {
-        PoseStack pose = new PoseStack();
-        pose.last().pose().set(matrix);
-        for (PanelQuad quad : panels) {
-            int color = quad.border ? marker : background;
-            if ((color >>> 24) == 0) continue;
-            var background = renderer.prepareBackground(quad.left, quad.top, quad.right, quad.bottom, color);
-            WaypointOverlayRenderer.submit(queue, pose.last().copy(), background.renderType(Font.DisplayMode.SEE_THROUGH),
-                    (entry, vertices) -> background.render(entry.pose(), vertices, 0xF000F0, false));
+        if (panelParts == null) {
+            TextRenderable[] parts = new TextRenderable[panels.length];
+            int count = 0;
+            for (PanelQuad quad : panels) {
+                int color = quad.border ? marker : background;
+                if ((color >>> 24) != 0) parts[count++] = renderer.prepareBackground(quad.left, quad.top, quad.right, quad.bottom, color);
+            }
+            panelParts = count == parts.length ? parts : java.util.Arrays.copyOf(parts, count);
         }
+        if (panelParts.length != 0) WaypointOverlayRenderer.submitPanel(queue, matrix, panelParts);
     }
 
     void drawText(net.minecraft.client.renderer.OrderedSubmitNodeCollector queue) {
@@ -165,6 +168,7 @@ final class WaypointLabel {
     }
 
     private void buildPanel() {
+        panelParts = null;
         java.util.ArrayList<PanelQuad> quads = new java.util.ArrayList<>(16);
         if (!classic) {
             buildPresetPanel(quads);

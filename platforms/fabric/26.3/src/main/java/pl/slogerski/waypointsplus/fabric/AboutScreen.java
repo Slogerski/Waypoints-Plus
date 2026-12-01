@@ -8,7 +8,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.Blaze3D;
 
 import java.net.URI;
@@ -17,20 +16,20 @@ import pl.slogerski.waypointsplus.fabric.remote.RemoteAboutAd;
 import pl.slogerski.waypointsplus.fabric.remote.RemoteAboutAdSnapshot;
 import pl.slogerski.waypointsplus.fabric.remote.RemoteContentService;
 import pl.slogerski.waypointsplus.fabric.remote.RemoteContentSession;
+import pl.slogerski.waypointsplus.fabric.remote.RemoteImage;
 import pl.slogerski.waypointsplus.fabric.remote.RemoteLinks;
 
 import java.util.Optional;
 
 final class AboutScreen extends Screen {
-    private static final Identifier AVATAR =
-            Identifier.fromNamespaceAndPath("waypointsplus", "textures/gui/avatar.png");
     private final Screen parent;
     private int left, top;
     private RemoteContentSession<RemoteLinks> linksSession;
     private RemoteContentSession<RemoteAboutAdSnapshot> adSession;
     private RemoteLinks links = RemoteLinks.FALLBACK;
     private RemoteAboutAdSnapshot aboutAd = RemoteAboutAdSnapshot.empty();
-    private RemoteImageTexture adTexture;
+    private final RemoteImageTexture adTexture = new RemoteImageTexture("about_ad");
+    private final RemoteImageTexture avatarTexture = new RemoteImageTexture("about_avatar");
     private boolean removed;
 
     AboutScreen(Screen parent) {
@@ -84,16 +83,14 @@ final class AboutScreen extends Screen {
     }
 
     private void applyAboutAd(RemoteAboutAdSnapshot value) {
-        if (value.equals(aboutAd)) return;
+        if (!value.image().equals(aboutAd.image())) updateImage(adTexture, value.image());
+        if (!value.avatar().equals(aboutAd.avatar())) updateImage(avatarTexture, value.avatar());
         aboutAd = value;
-        if (adTexture != null) adTexture.close();
-        adTexture = null;
-        value.image()
-                .ifPresent(
-                        image -> {
-                            adTexture = new RemoteImageTexture();
-                            adTexture.load(image.file());
-                        });
+    }
+
+    private static void updateImage(RemoteImageTexture texture, Optional<RemoteImage> image) {
+        if (image.isPresent()) texture.load(image.get().file());
+        else texture.close();
     }
 
     private void rebuildButtons() {
@@ -157,19 +154,10 @@ final class AboutScreen extends Screen {
     public void extractRenderState(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         GuiPalette.panel(graphics, left, top, left + 300, top + 238);
-        graphics.blit(
-                RenderPipelines.GUI_TEXTURED,
-                AVATAR,
-                left + 11,
-                top + 35,
-                0.0f,
-                0.0f,
-                70,
-                94,
-                355,
-                475,
-                355,
-                475);
+        int avatarX = left + 11, avatarY = top + 35;
+        if (!drawImage(graphics, avatarTexture, avatarX, avatarY, 70, 94)) {
+            GuiPalette.input(graphics, avatarX, avatarY, 70, 94);
+        }
         renderAd(graphics);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         graphics.pose().pushMatrix();
@@ -197,26 +185,7 @@ final class AboutScreen extends Screen {
         int x = left + 10, y = top + 134, w = 280, h = 64;
         graphics.fill(x, y, x + w, y + h, 0xA0090D16);
         GuiPalette.inputOutline(graphics, x, y, x + w, y + h);
-        if (adTexture != null && adTexture.identifier() != null) {
-            int drawW = w - 2, drawH = h - 2;
-            if (adTexture.width() * drawH > adTexture.height() * drawW)
-                drawH = Math.max(1, adTexture.height() * drawW / adTexture.width());
-            else drawW = Math.max(1, adTexture.width() * drawH / adTexture.height());
-            graphics.blit(
-                    RenderPipelines.GUI_TEXTURED,
-                    adTexture.identifier(),
-                    x + (w - drawW) / 2,
-                    y + (h - drawH) / 2,
-                    0,
-                    0,
-                    drawW,
-                    drawH,
-                    drawW,
-                    drawH,
-                    drawW,
-                    drawH);
-            return;
-        }
+        if (drawImage(graphics, adTexture, x + 1, y + 1, w - 2, h - 2)) return;
         Optional<RemoteAboutAd> ad = aboutAd.ad();
         String language = WaypointsPlusClient.config().settings().language;
         graphics.centeredText(
@@ -253,6 +222,30 @@ final class AboutScreen extends Screen {
         return super.mouseClicked(event, doubled);
     }
 
+    private static boolean drawImage(GuiGraphicsExtractor graphics, RemoteImageTexture texture, int x, int y, int w, int h) {
+        if (texture.identifier() == null) return false;
+        int drawW = w, drawH = h;
+        if ((long) texture.width() * h > (long) texture.height() * w) {
+            drawH = Math.max(1, Math.round((float) texture.height() * w / texture.width()));
+        } else {
+            drawW = Math.max(1, Math.round((float) texture.width() * h / texture.height()));
+        }
+        graphics.blit(
+                RenderPipelines.GUI_TEXTURED,
+                texture.identifier(),
+                x + (w - drawW) / 2,
+                y + (h - drawH) / 2,
+                0,
+                0,
+                drawW,
+                drawH,
+                drawW,
+                drawH,
+                drawW,
+                drawH);
+        return true;
+    }
+
     private static String version() {
         return FabricLoader.getInstance()
                 .getModContainer("waypointsplus")
@@ -277,10 +270,10 @@ final class AboutScreen extends Screen {
             removed = true;
             if (linksSession != null) linksSession.close();
             if (adSession != null) adSession.close();
-            if (adTexture != null) adTexture.close();
+            adTexture.close();
+            avatarTexture.close();
             linksSession = null;
             adSession = null;
-            adTexture = null;
             links = RemoteLinks.FALLBACK;
             aboutAd = RemoteAboutAdSnapshot.empty();
         }

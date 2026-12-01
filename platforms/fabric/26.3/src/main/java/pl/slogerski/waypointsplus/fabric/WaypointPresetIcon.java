@@ -24,14 +24,26 @@ import java.util.List;
 final class WaypointPresetIcon implements AutoCloseable {
     private static final BitSet SLOTS = new BitSet(64);
     private final List<Face> faces = new ArrayList<>();
+    private List<Face[]> layers = List.of();
     private Identifier image;
     private int slot = -1;
 
     WaypointPresetIcon(WaypointPreset preset) {
         if (!preset.icon) return;
         try {
+            Identifier texture = preset.pngIcon ? null : PresetIconArt.findTexture(PresetIcons.find(preset.item));
             if (preset.pngIcon) loadImage(preset);
+            else if (texture != null) addImage(texture);
             else loadItem(preset);
+            List<Face[]> runs = new ArrayList<>();
+            for (int start = 0; start < faces.size();) {
+                int end = start + 1;
+                while (end < faces.size() && faces.get(end).layer == faces.get(start).layer) end++;
+                runs.add(faces.subList(start, end).toArray(Face[]::new));
+                start = end;
+            }
+            layers = List.copyOf(runs);
+            faces.clear();
         } catch (IOException | RuntimeException exception) {
             close();
             org.slf4j.LoggerFactory.getLogger("waypointsplus").warn("Cannot prepare preset icon {}", preset.id, exception);
@@ -40,7 +52,6 @@ final class WaypointPresetIcon implements AutoCloseable {
     private void loadImage(WaypointPreset preset) throws IOException {
         if (!WaypointPreset.validPng(preset.png)) return;
         slot = SLOTS.nextClearBit(0);
-        if (slot >= 64) { slot = -1; return; }
         SLOTS.set(slot);
         NativeImage decoded = NativeImage.read(Base64.getDecoder().decode(preset.png));
         DynamicTexture texture;
@@ -49,7 +60,11 @@ final class WaypointPresetIcon implements AutoCloseable {
         image = Identifier.fromNamespaceAndPath("waypointsplus", "dynamic/preset/" + slot);
         try { Minecraft.getInstance().getTextureManager().register(image, texture); }
         catch (RuntimeException exception) { texture.close(); image = null; throw exception; }
-        faces.add(new Face(RenderTypes.textSeeThrough(image), new Point[] {
+        addImage(image);
+    }
+
+    private void addImage(Identifier texture) {
+        faces.add(new Face(RenderTypes.textSeeThrough(texture), new Point[] {
             new Point(0, 0, 0, 0, 0, -1), new Point(0, 16, 0, 0, 1, -1),
             new Point(16, 16, 0, 1, 1, -1), new Point(16, 0, 0, 1, 0, -1)
         }));
@@ -91,15 +106,20 @@ final class WaypointPresetIcon implements AutoCloseable {
         faces.sort(Comparator.comparingDouble(Face::depth));
     }
     void draw(Matrix4f matrix, net.minecraft.client.renderer.OrderedSubmitNodeCollector queue, float x, float y, float scale) {
-        PoseStack pose = new PoseStack(); pose.last().pose().set(matrix);
-        for (Face face : faces) {
-            WaypointOverlayRenderer.submit(queue, pose.last().copy(), face.layer, (entry, vertices) -> {
-                for (Point point : face.points) vertices.addVertex(entry.pose(), x + point.x * scale, y + point.y * scale, 0)
-                        .setColor(point.color).setUv(point.u, point.v).setLight(0xF000F0);
+        if (layers.isEmpty()) return;
+        PoseStack pose = new PoseStack();
+        pose.last().pose().set(matrix);
+        for (Face[] run : layers) {
+            WaypointOverlayRenderer.submit(queue, pose.last(), run[0].layer, (entry, vertices) -> {
+                for (Face face : run) {
+                    for (Point point : face.points) vertices.addVertex(entry.pose(), x + point.x * scale, y + point.y * scale, 0)
+                            .setColor(point.color).setUv(point.u, point.v).setLight(0xF000F0);
+                }
             });
         }
     }
     @Override public void close() {
+        layers = List.of();
         faces.clear();
         if (image != null) { Minecraft.getInstance().getTextureManager().release(image); image = null; }
         if (slot >= 0) { SLOTS.clear(slot); slot = -1; }

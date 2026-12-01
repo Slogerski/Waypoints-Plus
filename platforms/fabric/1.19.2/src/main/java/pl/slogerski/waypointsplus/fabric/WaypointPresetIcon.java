@@ -33,7 +33,9 @@ final class WaypointPresetIcon implements AutoCloseable {
     WaypointPresetIcon(WaypointPreset preset) {
         if (!preset.icon) return;
         try {
+            Identifier texture = preset.pngIcon ? null : PresetIconArt.findTexture(PresetIcons.find(preset.item));
             if (preset.pngIcon) loadImage(preset);
+            else if (texture != null) addImage(texture);
             else loadItem(preset);
         } catch (IOException | RuntimeException exception) {
             close();
@@ -44,7 +46,6 @@ final class WaypointPresetIcon implements AutoCloseable {
     private void loadImage(WaypointPreset preset) throws IOException {
         if (!WaypointPreset.validPng(preset.png)) return;
         imageSlot = IMAGE_SLOTS.nextClearBit(0);
-        if (imageSlot >= 64) { imageSlot = -1; return; }
         IMAGE_SLOTS.set(imageSlot);
         NativeImage decoded = NativeImage.read(new java.io.ByteArrayInputStream(Base64.getDecoder().decode(preset.png)));
         NativeImageBackedTexture texture;
@@ -62,7 +63,11 @@ final class WaypointPresetIcon implements AutoCloseable {
             image = null;
             throw exception;
         }
-        RenderLayer layer = RenderLayer.getTextSeeThrough(image);
+        addImage(image);
+    }
+
+    private void addImage(Identifier texture) {
+        RenderLayer layer = RenderLayer.getTextSeeThrough(texture);
         faces.add(new Face(layer, new Point[] {
                 new Point(0, 0, 0, 0, 0, -1), new Point(0, 16, 0, 0, 1, -1),
                 new Point(16, 16, 0, 1, 1, -1), new Point(16, 0, 0, 1, 0, -1)

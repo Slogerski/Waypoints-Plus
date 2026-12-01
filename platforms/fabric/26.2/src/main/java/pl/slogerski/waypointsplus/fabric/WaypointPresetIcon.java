@@ -30,7 +30,9 @@ final class WaypointPresetIcon implements AutoCloseable {
     WaypointPresetIcon(WaypointPreset preset) {
         if (!preset.icon) return;
         try {
+            Identifier texture = preset.pngIcon ? null : PresetIconArt.findTexture(PresetIcons.find(preset.item));
             if (preset.pngIcon) loadImage(preset);
+            else if (texture != null) addImage(texture);
             else loadItem(preset);
         } catch (IOException | RuntimeException exception) {
             close();
@@ -40,7 +42,6 @@ final class WaypointPresetIcon implements AutoCloseable {
     private void loadImage(WaypointPreset preset) throws IOException {
         if (!WaypointPreset.validPng(preset.png)) return;
         slot = SLOTS.nextClearBit(0);
-        if (slot >= 64) { slot = -1; return; }
         SLOTS.set(slot);
         NativeImage decoded = NativeImage.read(Base64.getDecoder().decode(preset.png));
         DynamicTexture texture;
@@ -49,7 +50,11 @@ final class WaypointPresetIcon implements AutoCloseable {
         image = Identifier.fromNamespaceAndPath("waypointsplus", "dynamic/preset/" + slot);
         try { Minecraft.getInstance().getTextureManager().register(image, texture); }
         catch (RuntimeException exception) { texture.close(); image = null; throw exception; }
-        faces.add(new Face(RenderTypes.textSeeThrough(image), new Point[] {
+        addImage(image);
+    }
+
+    private void addImage(Identifier texture) {
+        faces.add(new Face(RenderTypes.textSeeThrough(texture), new Point[] {
             new Point(0, 0, 0, 0, 0, -1), new Point(0, 16, 0, 0, 1, -1),
             new Point(16, 16, 0, 1, 1, -1), new Point(16, 0, 0, 1, 0, -1)
         }));

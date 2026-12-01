@@ -4,6 +4,7 @@ import java.util.Arrays;
 
 final class WaypointPresetLayout {
     static final int BORDER = 5;
+    private static final int TEXT_SIDE = 1, TEXT_TOP = 4, TEXT_BOTTOM = 2;
     private final float[][] start = new float[2][6];
     private final float[][] size = new float[2][6];
     private final byte[][] state = new byte[2][6];
@@ -19,7 +20,7 @@ final class WaypointPresetLayout {
 
     void setText(WaypointPreset preset, int part, float x, float y, float width, float height, boolean enabled) {
         if (WaypointPreset.DESIGNED_ID.equals(preset.id)) set(part, x, y, width, height, enabled);
-        else set(part, x - 1, y - 4, width + 2, height + 6, enabled);
+        else set(part, x - TEXT_SIDE, y - TEXT_TOP, width + 2 * TEXT_SIDE, height + TEXT_TOP + TEXT_BOTTOM, enabled);
     }
 
     void resolve(WaypointPreset preset) {
@@ -66,7 +67,15 @@ final class WaypointPresetLayout {
     float right(int part) { return start[0][part] + size[0][part]; }
     float bottom(int part) { return start[1][part] + size[1][part]; }
     float centerX(int part) { return start[0][part] + size[0][part] / 2; }
-    float textY(WaypointPreset preset, int part) { return top(part) + (WaypointPreset.DESIGNED_ID.equals(preset.id) ? 0 : 4); }
+    float textY(WaypointPreset preset, int part) { return top(part) + (WaypointPreset.DESIGNED_ID.equals(preset.id) ? 0 : TEXT_TOP); }
+
+    float contentSize(WaypointPreset preset, int part, int axis) {
+        int margin = part < 4 && !WaypointPreset.DESIGNED_ID.equals(preset.id)
+                ? (axis == 0 ? 2 * TEXT_SIDE : TEXT_TOP + TEXT_BOTTOM) : 0;
+        return size[axis][part] - margin;
+    }
+
+    boolean active(int part) { return active[part]; }
 
     float edge(int part, int edge) {
         int axis = edge / 2;

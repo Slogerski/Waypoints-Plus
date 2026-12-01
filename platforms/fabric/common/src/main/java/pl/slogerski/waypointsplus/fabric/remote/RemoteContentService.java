@@ -46,6 +46,8 @@ public final class RemoteContentService {
     private static final long BACKOFF_MAX_MILLIS = Duration.ofMinutes(10).toMillis();
     private static final int JSON_LIMIT = 32 * 1024;
     private static final int IMAGE_LIMIT = RemoteImagePolicy.MAX_FILE_BYTES;
+    private static final String ABOUT_BANNER = "about-ad-image";
+    private static final String ABOUT_AVATAR = "about-avatar";
     private static final ExecutorService NETWORK = Executors.newFixedThreadPool(3, daemonFactory());
     private static final HttpClient CLIENT = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(4))
@@ -57,8 +59,7 @@ public final class RemoteContentService {
     private final HttpClient client;
     private final Map<String, CompletableFuture<?>> inFlight = new HashMap<>();
     private final Object imageStateLock = new Object();
-    private long latestImageGeneration;
-    private String latestImageUrl = "";
+    private final Map<String, ImageRequest> latestImages = new HashMap<>();
 
     public RemoteContentService(Path cacheDirectory) {
         this(cacheDirectory, CLIENT);
@@ -71,10 +72,6 @@ public final class RemoteContentService {
 
     public static RemoteContentService getDefault() {
         return DefaultHolder.INSTANCE;
-    }
-
-    public static RemoteContentService createDefault() {
-        return getDefault();
     }
 
     public RemoteContentSession<RemoteLinks> openLinks() {
@@ -93,10 +90,13 @@ public final class RemoteContentService {
     public RemoteContentSession<RemoteAboutAdSnapshot> openAboutAd() {
         Optional<RemoteAboutAd> cached = readJson("about-ad", this::parseAboutAd);
         RemoteAboutAd cachedAd = cached.orElse(RemoteAboutAd.FALLBACK);
-        RemoteAboutAdSnapshot snapshot = snapshot(cachedAd, readImage(cachedAd));
+        RemoteAboutAdSnapshot snapshot = new RemoteAboutAdSnapshot(Optional.of(cachedAd),
+                readImage(ABOUT_BANNER, cachedAd.imageUrl()), readImage(ABOUT_AVATAR, cachedAd.avatarUrl()));
         CompletableFuture<RemoteAboutAdSnapshot> refresh = refreshJson("about-ad", "about-ad.json", cachedAd,
                 cached.isPresent(), this::parseAboutAd)
-                .thenCompose(ad -> refreshImage(ad).thenApply(image -> snapshot(ad, image)))
+                .thenCompose(ad -> refreshImage(ABOUT_BANNER, ad.imageUrl()).thenCombine(
+                        refreshImage(ABOUT_AVATAR, ad.avatarUrl()),
+                        (image, avatar) -> new RemoteAboutAdSnapshot(Optional.of(ad), image, avatar)))
                 .exceptionally(error -> snapshot);
         return new RemoteContentSession<>(snapshot, refresh);
     }
@@ -153,97 +153,96 @@ public final class RemoteContentService {
                 }));
     }
 
-    private CompletableFuture<Optional<RemoteImage>> refreshImage(RemoteAboutAd ad) {
-        if (ad == null || ad.imageUrl().isEmpty()) {
+    private CompletableFuture<Optional<RemoteImage>> refreshImage(String name, String url) {
+        if (url.isEmpty()) {
             return CompletableFuture.completedFuture(Optional.empty());
         }
-        URI imageUri = URI.create(ad.imageUrl());
+        URI imageUri = URI.create(url);
         if (!RemoteImagePolicy.allowsRemoteUri(imageUri)) {
             return CompletableFuture.completedFuture(Optional.empty());
         }
-        String name = "about-ad-image";
         CacheMeta meta = readMeta(name);
-        if (!ad.imageUrl().equals(meta.sourceUrl)) {
+        if (!url.equals(meta.sourceUrl)) {
             meta = CacheMeta.EMPTY;
         }
         CacheMeta requestMeta = meta;
         long now = System.currentTimeMillis();
-        Optional<RemoteImage> current = readImage(ad);
+        Optional<RemoteImage> current = readImage(name, url);
         if (now < requestMeta.nextAttempt || current.isPresent()
                 && requestMeta.checkedAt > 0 && now - requestMeta.checkedAt < TTL_MILLIS) {
             return CompletableFuture.completedFuture(current);
         }
         String etag = current.isPresent() ? requestMeta.etag : "";
-        return sharedRefresh("image:" + ad.imageUrl(),
+        return sharedRefresh("image:" + name + ":" + url,
                 () -> {
-                    ImageRequest imageRequest = beginImageRequest(ad.imageUrl());
+                    ImageRequest imageRequest = beginImageRequest(name, url);
                     return request(imageUri, etag, IMAGE_LIMIT)
                         .thenApply(response -> {
                             if (!isLatest(imageRequest)) {
-                                return readImage(ad);
+                                return readImage(name, url);
                             }
                             if (response.status == 304 && current.isPresent()) {
-                                return touchImageIfLatest(imageRequest, name, requestMeta, now, ad);
+                                return touchImageIfLatest(imageRequest, requestMeta, now);
                             }
                             if (response.status != 200) {
                                 throw new IllegalStateException("HTTP " + response.status);
                             }
                             ImageData image = verifyImage(response.body);
                             String extension = image.jpeg ? ".jpg" : ".png";
-                            return writeImageIfLatest(imageRequest, name, ad, response, image, extension, now);
+                            return writeImageIfLatest(imageRequest, response, image, extension, now);
                         })
                         .whenComplete((result, error) -> {
                             if (error != null) {
-                                recordImageFailureIfLatest(imageRequest, name);
+                                recordImageFailureIfLatest(imageRequest);
                             }
                         })
-                        .exceptionally(error -> isLatest(imageRequest) ? current : readImage(ad));
+                        .exceptionally(error -> isLatest(imageRequest) ? current : readImage(name, url));
                 })
                 .exceptionally(error -> current);
     }
 
-    private ImageRequest beginImageRequest(String imageUrl) {
+    private ImageRequest beginImageRequest(String name, String url) {
         synchronized (imageStateLock) {
-            latestImageUrl = imageUrl;
-            latestImageGeneration++;
-            return new ImageRequest(latestImageGeneration, imageUrl);
+            ImageRequest request = new ImageRequest(name, url);
+            latestImages.put(name, request);
+            return request;
         }
     }
 
     private boolean isLatest(ImageRequest imageRequest) {
         synchronized (imageStateLock) {
-            return latestImageGeneration == imageRequest.generation && latestImageUrl.equals(imageRequest.url);
+            return isLatestLocked(imageRequest);
         }
     }
 
-    private Optional<RemoteImage> touchImageIfLatest(ImageRequest imageRequest, String name, CacheMeta meta,
-                                                       long now, RemoteAboutAd ad) {
+    private Optional<RemoteImage> touchImageIfLatest(ImageRequest imageRequest, CacheMeta meta, long now) {
         synchronized (imageStateLock) {
-            if (!isLatestLocked(imageRequest)) {
-                return readImage(ad);
+            if (isLatestLocked(imageRequest)) {
+                writeMeta(imageRequest.name, meta.touch(now));
             }
-            writeMeta(name, meta.touch(now));
-            return readImage(ad);
+            return readImage(imageRequest.name, imageRequest.url);
         }
     }
 
-    private Optional<RemoteImage> writeImageIfLatest(ImageRequest imageRequest, String name, RemoteAboutAd ad,
+    private Optional<RemoteImage> writeImageIfLatest(ImageRequest imageRequest,
                                                        Response response, ImageData image, String extension, long now) {
         synchronized (imageStateLock) {
+            String name = imageRequest.name;
             if (!isLatestLocked(imageRequest)) {
-                return readImage(ad);
+                return readImage(name, imageRequest.url);
             }
             writeBytes(dataFile(name, extension), response.body);
             deleteQuietly(dataFile(name, image.jpeg ? ".png" : ".jpg"));
-            writeMeta(name, CacheMeta.imageSuccess(response.etag, now, ad.imageUrl(),
+            writeMeta(name, CacheMeta.imageSuccess(response.etag, now, imageRequest.url,
                     image.width, image.height, extension));
             return Optional.of(new RemoteImage(dataFile(name, extension), image.width, image.height, now));
         }
     }
 
-    private void recordImageFailureIfLatest(ImageRequest imageRequest, String name) {
+    private void recordImageFailureIfLatest(ImageRequest imageRequest) {
         synchronized (imageStateLock) {
             if (isLatestLocked(imageRequest)) {
+                String name = imageRequest.name;
                 CacheMeta meta = readMeta(name);
                 if (!imageRequest.url.equals(meta.sourceUrl)) {
                     meta = CacheMeta.forImage(imageRequest.url);
@@ -254,7 +253,7 @@ public final class RemoteContentService {
     }
 
     private boolean isLatestLocked(ImageRequest imageRequest) {
-        return latestImageGeneration == imageRequest.generation && latestImageUrl.equals(imageRequest.url);
+        return latestImages.get(imageRequest.name) == imageRequest;
     }
 
     @SuppressWarnings("unchecked")
@@ -293,19 +292,19 @@ public final class RemoteContentService {
         return result;
     }
 
-    private Optional<RemoteImage> readImage(RemoteAboutAd ad) {
-        if (ad == null || ad.imageUrl().isEmpty()) {
+    private Optional<RemoteImage> readImage(String name, String url) {
+        if (url.isEmpty()) {
             return Optional.empty();
         }
-        CacheMeta meta = readMeta("about-ad-image");
-        if (!ad.imageUrl().equals(meta.sourceUrl)) {
+        CacheMeta meta = readMeta(name);
+        if (!url.equals(meta.sourceUrl)) {
             return Optional.empty();
         }
         if (meta.imageWidth < 1 || meta.imageHeight < 1
                 || !(".png".equals(meta.imageExtension) || ".jpg".equals(meta.imageExtension))) {
             return Optional.empty();
         }
-        Path file = dataFile("about-ad-image", meta.imageExtension);
+        Path file = dataFile(name, meta.imageExtension);
         try {
             if (RemoteImagePolicy.isSafeFile(file)) {
                 return Optional.of(new RemoteImage(file, meta.imageWidth, meta.imageHeight,
@@ -314,10 +313,6 @@ public final class RemoteContentService {
         } catch (IOException ignored) {
         }
         return Optional.empty();
-    }
-
-    private RemoteAboutAdSnapshot snapshot(RemoteAboutAd ad, Optional<RemoteImage> image) {
-        return new RemoteAboutAdSnapshot(Optional.ofNullable(ad), image);
     }
 
     private <T> Optional<T> readJson(String cacheName, Function<JsonObject, T> parser) {
@@ -345,7 +340,7 @@ public final class RemoteContentService {
     private RemoteAboutAd parseAboutAd(JsonObject object) {
         requireSchema(object);
         return new RemoteAboutAd(string(object, "id"), localized(object, "title"), localized(object, "text"),
-                string(object, "targetUrl"), string(object, "imageUrl"));
+                string(object, "targetUrl"), string(object, "imageUrl"), optionalString(object, "avatarUrl"));
     }
 
     private RemoteTopDonate parseTopDonate(JsonObject object) {
@@ -602,7 +597,7 @@ public final class RemoteContentService {
     private record ImageData(int width, int height, boolean jpeg) {
     }
 
-    private record ImageRequest(long generation, String url) {
+    private record ImageRequest(String name, String url) {
     }
 
     private record CacheMeta(String etag, long checkedAt, long nextAttempt, int failures, String sourceUrl,

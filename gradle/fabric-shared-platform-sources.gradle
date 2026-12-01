@@ -1,0 +1,14 @@
+def sources = new Properties()
+rootProject.file("gradle/fabric-shared-platform-sources.properties").withInputStream { sources.load(it) }
+
+def version = projectDir.name
+def selected = sources.stringPropertyNames().sort().findAll {
+    sources.getProperty(it).split(",").contains(version)
+}.groupBy { it.substring(0, it.indexOf('/')) }
+
+selected.each { reference, paths ->
+    def shared = objects.sourceDirectorySet("shared-${reference}", "Fabric sources shared with Minecraft ${reference}")
+    shared.srcDir(rootProject.file("platforms/fabric/shared/${reference}"))
+    shared.include(paths.collect { "pl/slogerski/waypointsplus/fabric/${it.split('/', 2)[1]}" })
+    sourceSets.main.java.source(shared)
+}

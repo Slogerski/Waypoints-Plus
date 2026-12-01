@@ -1,6 +1,7 @@
 package pl.slogerski.waypointsplus.fabric;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.gui.font.TextRenderable;
 import net.fabricmc.fabric.api.client.rendering.v1.SubmitRenderPhases;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
@@ -16,11 +17,27 @@ public final class WaypointOverlayCheck {
     }
 
     public static void main(String[] args) {
+        verifyPanelSnapshot();
         for (int frame = 0; frame < 100; frame++) {
             verifyPhase(false, frame);
             verifyPhase(true, frame);
         }
         System.out.println("Waypoint overlay checks passed.");
+    }
+
+    private static void verifyPanelSnapshot() {
+        SubmitNodeStorage storage = new SubmitNodeStorage();
+        Matrix4f matrix = labelMatrix(3, 7);
+        Matrix4f expected = new Matrix4f(matrix);
+        TextRenderable[] parts = new TextRenderable[11];
+        SubmitRenderPhases.SEE_THROUGH_NAME_TAGS.submit(storage.order(1), new WaypointOverlayRenderer.PanelSubmit(matrix, parts));
+        matrix.identity();
+        List<SubmitNode> submits = new ArrayList<>();
+        storage.seeThrough().sortInto((submit, ordered) -> submits.add(submit));
+        require(submits.size() == 1, "A panel must use a single see-through submit");
+        var panel = (WaypointOverlayRenderer.PanelSubmit) submits.getFirst();
+        require(expected.equals(panel.pose()), "Queued panel must retain its frame transform");
+        require(panel.parts() == parts, "Queued panel must retain the prepared geometry");
     }
 
     private static void verifyPhase(boolean improvedTransparency, int frame) {
@@ -31,7 +48,7 @@ public final class WaypointOverlayCheck {
         List<WaypointOverlayRenderer.Submit> texts = new ArrayList<>();
         for (int waypoint = 0; waypoint < 20; waypoint++) {
             Matrix4f matrix = labelMatrix(frame, waypoint);
-            panels.add(geometry(matrix));
+            panels.add(new WaypointOverlayRenderer.PanelSubmit(matrix, new TextRenderable[11]));
             icons.add(geometry(matrix));
             texts.add(text(matrix, 1, -40, -3));
             texts.add(text(matrix, 0.8f, -12, 16));

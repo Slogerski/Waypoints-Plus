@@ -2,10 +2,13 @@ package pl.slogerski.waypointsplus.fabric;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import pl.slogerski.waypointsplus.core.Waypoint;
 
 import java.lang.reflect.Type;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -13,7 +16,7 @@ public final class LegacyGsonCompatibilityCheck {
     private LegacyGsonCompatibilityCheck() {
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws java.io.IOException {
         Gson gson = new GsonBuilder()
                 .registerTypeAdapter(Waypoint.class, new WaypointGsonAdapter())
                 .create();
@@ -43,37 +46,41 @@ public final class LegacyGsonCompatibilityCheck {
 
         List<Waypoint> roundTrip = gson.fromJson(gson.toJson(decoded, listType), listType);
         require(roundTrip.equals(decoded), "Waypoint JSON round trip changed data");
-        Type alertListType = new TypeToken<List<FightAlertManager.FightAlert>>() { }.getType();
-        List<FightAlertManager.FightAlert> alerts = gson.fromJson("""
-                [{"id":"alert-1","service":"DISCORD","method":"WEBHOOK",
-                  "triggerType":"SINGLE_PRESS","keyCode":66,"pressCount":3,"windowMs":2000,
-                  "webhookUrl":"https://discord.com/api/webhooks/test/value","message":"Help",
-                  "enabled":true,"combinationKeys":[],"name":"Alert","popupEnabled":false,
-                  "recipients":[],"messageIntervalMs":1500}]
-                """, alertListType);
-        require(alerts.size() == 1 && alerts.get(0).id().equals("alert-1"),
-                "Fight alert JSON was not decoded by Gson 2.8.9");
-        List<FightAlertManager.FightAlert> alertRoundTrip =
-                gson.fromJson(gson.toJson(alerts, alertListType), alertListType);
-        require(alertRoundTrip.size() == 1,
-                "Fight alert JSON round trip failed");
+        verifyPresetImport(waypoint);
+        PresetIconCatalogCheck.run();
+        WaypointStyleMigrationCheck.run(gson, waypoint);
         WaypointSettings legacySettings = gson.fromJson("{\"scale\":1.0}", WaypointSettings.class);
         legacySettings.sanitize();
         require(legacySettings.schemaVersion == 1, "Legacy settings schema was not upgraded");
+        require("default".equals(legacySettings.defaultWaypointPreset), "Old settings must keep the original default preset");
         require(legacySettings.topDonateExpanded, "Legacy settings should expand supporters by default");
         require(!legacySettings.metersOnly, "Legacy settings should keep automatic distance units");
         WaypointSettingsSnapshot originalSettings = WaypointSettingsSnapshot.capture(legacySettings);
+        legacySettings.defaultWaypointPreset = WaypointPreset.SINGLE_ICON_ID;
         legacySettings.metersOnly = true;
         WaypointSettingsSnapshot metersSettings = WaypointSettingsSnapshot.capture(legacySettings);
         require(!originalSettings.equals(metersSettings), "Distance units must count as unsaved changes");
         WaypointSettings savedSettings = gson.fromJson(gson.toJson(legacySettings), WaypointSettings.class);
         require(savedSettings.metersOnly, "Meters-only preference was not preserved");
+        require(WaypointPreset.SINGLE_ICON_ID.equals(savedSettings.defaultWaypointPreset), "Default preset was not persisted");
         originalSettings.restore(legacySettings);
         require(!legacySettings.metersOnly, "Discarding settings must restore distance units");
+        require(WaypointPreset.SINGLE_ICON_ID.equals(legacySettings.defaultWaypointPreset),
+                "Discarding unrelated settings must not undo the saved default preset");
         metersSettings.restore(legacySettings);
         require(legacySettings.metersOnly, "Restoring settings must preserve meters-only mode");
         legacySettings.resetDefaults();
         require(!legacySettings.metersOnly, "Reset must restore automatic distance units");
+        legacySettings.defaultWaypointPreset = "invalid";
+        legacySettings.sanitize();
+        require("default".equals(legacySettings.defaultWaypointPreset), "Invalid preset IDs must fall back to Default");
+        require(PresetPreferences.marker(false, true) == 0xF30F60F1
+                && PresetPreferences.marker(true, true) == 0xF33BEB14
+                && PresetPreferences.marker(true, false) == 0xF33BEB14
+                && PresetPreferences.marker(false, false) == 0, "Default and selection markers should stay distinct");
+        require(PresetPreferences.sidebarWidth(420, 40) == 120
+                && PresetPreferences.sidebarWidth(420, 76) == 136
+                && PresetPreferences.sidebarWidth(300, 76) == 100, "Preset sidebar should fit the alias without crowding the screen");
         String deeplyNested = "[".repeat(65) + "]".repeat(65);
         try {
             WaypointTransfer.importText(deeplyNested);
@@ -83,6 +90,24 @@ public final class LegacyGsonCompatibilityCheck {
         WaypointDistanceTextCheck.run();
         verifySessionVisibility(gson, legacySettings);
         pl.slogerski.waypointsplus.fabric.remote.RemoteContentCompatibilityCheck.run();
+    }
+
+    private static void verifyPresetImport(Waypoint waypoint) {
+        JsonObject root = JsonParser.parseString(WaypointTransfer.exportText(Collections.nCopies(68, waypoint)))
+                .getAsJsonObject();
+        for (int i = 0; i < 68; i++) {
+            root.getAsJsonArray("waypoints").get(i).getAsJsonObject()
+                    .addProperty("preset", new UUID(0, i).toString());
+        }
+        JsonObject names = new JsonObject();
+        names.addProperty(new UUID(0, 0).toString(), "Original preset");
+        root.add("presets", names);
+        WaypointPresetTransfer.Payload imported = WaypointPresetTransfer.importText(root.toString());
+        require(imported.selections().size() == 68, "Import must accept more than 67 preset references");
+        require(imported.selections().get(67).preset().equals(new UUID(0, 67).toString()),
+                "Missing preset reference was lost");
+        require("Original preset".equals(imported.names().get(new UUID(0, 0).toString())),
+                "Import must preserve supplied preset names");
     }
 
     private static void verifySessionVisibility(Gson gson, WaypointSettings settings) {

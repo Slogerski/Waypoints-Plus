@@ -9,6 +9,42 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WaypointGroupingTest {
+    @Test void startsAtExactlyThreeEligibleMembersAndOneIcon() {
+        assertFalse(WaypointGrouping.canGroup(2, true));
+        assertFalse(WaypointGrouping.canGroup(1000, false));
+        assertTrue(WaypointGrouping.canGroup(3, true));
+        WaypointGrouping groups = begin(4);
+        add(groups, 100, 100, 20, 20, 300, false);
+        add(groups, 100, 100, 20, 20, 301, false);
+        add(groups, 100, 100, 20, 20, 302, false);
+        assertEquals(-1, add(groups, 100, 100, 20, 20, 250, true));
+        groups.finish();
+        assertFalse(groups.collapsed(0));
+        add(groups, 100, 100, 20, 20, 251, true);
+        groups.finish();
+        assertEquals(4, groups.groupSize(0));
+        groups.begin(800, 600, 4, 250);
+        for (int i = 0; i < 3; i++) add(groups, 100, 100, 20, 20, 300 + i, i == 0);
+        groups.finish();
+        assertEquals(3, groups.groupSize(0));
+    }
+
+    @Test void retainsResultsUntilBoundsActuallyGrow() {
+        WaypointGrouping groups = begin(4);
+        for (int i = 0; i < 3; i++) add(groups, 100, 100, 20, 20, 300 + i, i == 1);
+        add(groups, 150, 100, 20, 20, 310, false);
+        groups.finish();
+        int icon = groups.representativeIndex(0);
+        groups.includeStackBounds(icon, 105, 105, 115, 115);
+        groups.finish();
+        assertEquals(3, groups.groupSize(icon));
+        assertFalse(groups.collapsed(3));
+        groups.includeStackBounds(icon, 100, 100, 155, 120);
+        groups.finish();
+        assertEquals(4, groups.groupSize(3));
+        assertEquals(icon, groups.representativeIndex(3));
+    }
+
     @Test void combinesDenseIconsAndPlainLabels() {
         WaypointGrouping groups = begin(100);
         for (int i = 0; i < 100; i++) add(groups, 100, 100, 20, 20, 300 + i, i == 12 || i == 20);

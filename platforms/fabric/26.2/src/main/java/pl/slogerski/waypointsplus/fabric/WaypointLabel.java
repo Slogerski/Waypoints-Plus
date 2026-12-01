@@ -35,7 +35,7 @@ final class WaypointLabel {
         this.waypoint = waypoint;
         waypointColor = parseArgb(waypoint.colorArgb());
         this.preset = preset;
-        classic = preset == null || WaypointPreset.DEFAULT_ICON_ID.equals(preset.id);
+        classic = preset == null || preset.classicIcon();
         layout = classic ? null : new WaypointPresetLayout();
         coordinates = Math.round(x - 0.5) + " " + Math.round(y) + " " + Math.round(z - 0.5);
         int count = classic ? 1 : 4;

@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-final class ImportPresetScreen extends AlertScreen {
+final class ImportPresetScreen extends ScaledScreen {
     private final Screen parent;
     private final WaypointPresetTransfer.Payload payload;
     private final Consumer<WaypointPresetTransfer.Payload> onImport;

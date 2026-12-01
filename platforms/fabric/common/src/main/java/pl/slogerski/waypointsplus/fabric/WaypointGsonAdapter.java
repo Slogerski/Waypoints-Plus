@@ -26,6 +26,8 @@ final class WaypointGsonAdapter extends TypeAdapter<Waypoint> {
         out.name("y").value(waypoint.y());
         out.name("z").value(waypoint.z());
         out.name("colorArgb").value(waypoint.colorArgb());
+        if (!"default".equals(waypoint.presetId())) out.name("presetId").value(waypoint.presetId());
+        if (!waypoint.iconId().isEmpty()) out.name("iconId").value(waypoint.iconId());
         out.endObject();
     }
 
@@ -42,6 +44,8 @@ final class WaypointGsonAdapter extends TypeAdapter<Waypoint> {
         String profile = "Default";
         String dimension = "minecraft:overworld";
         String colorArgb = "EE00F5FF";
+        String presetId = "default";
+        String iconId = "";
         int x = 0;
         int y = 0;
         int z = 0;
@@ -59,11 +63,19 @@ final class WaypointGsonAdapter extends TypeAdapter<Waypoint> {
                 case "y" -> y = readInt(in, y);
                 case "z" -> z = readInt(in, z);
                 case "colorArgb" -> colorArgb = readString(in, colorArgb);
+                case "presetId" -> presetId = readOptionalId(in);
+                case "iconId" -> iconId = readOptionalId(in);
                 default -> in.skipValue();
             }
         }
         in.endObject();
-        return new Waypoint(id, name, serverKey, profile, dimension, x, y, z, colorArgb);
+        return new Waypoint(id, name, serverKey, profile, dimension, x, y, z, colorArgb, presetId, iconId);
+    }
+
+    private static String readOptionalId(JsonReader in) throws IOException {
+        if (in.peek() == JsonToken.STRING) return in.nextString();
+        in.skipValue();
+        return null;
     }
 
     private static UUID readUuid(JsonReader in, UUID fallback) throws IOException {

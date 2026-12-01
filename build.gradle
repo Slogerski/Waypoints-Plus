@@ -124,7 +124,7 @@ tasks.register("validateVersionManifest") {
 tasks.register("validateRemoteContent") {
     group = "verification"
     description = "Validates remote links, advertisement, and donation data."
-    inputs.files(fileTree("remote") { include("*.json") })
+    inputs.files(fileTree("remote") { include("*.json", "avatar.png") })
     doLast {
         def required = ["links.json", "about-ad.json", "top-donate.json"]
         def documents = required.collectEntries { name ->
@@ -150,11 +150,22 @@ tasks.register("validateRemoteContent") {
                 || !ad.targetUrl.startsWith("https://") || !(ad.imageUrl instanceof String)) {
             throw new GradleException("Invalid remote/about-ad.json")
         }
-        if (ad.imageUrl) {
-            def host = new URI(ad.imageUrl).host?.toLowerCase(Locale.ROOT)
-            if (!(host in ["raw.githubusercontent.com", "cdn.modrinth.com", "media.forgecdn.net"])) {
-                throw new GradleException("Unsupported advertisement image host: ${host}")
+        ["imageUrl", "avatarUrl"].each { field ->
+            def value = ad[field]
+            if (value == null && field == "avatarUrl") return
+            if (!(value instanceof String)) throw new GradleException("Invalid About ${field}")
+            if (value) {
+                def uri = new URI(value)
+                def host = uri.host?.toLowerCase(Locale.ROOT)
+                if (!"https".equalsIgnoreCase(uri.scheme)
+                        || !(host in ["raw.githubusercontent.com", "cdn.modrinth.com", "media.forgecdn.net"])) {
+                    throw new GradleException("Unsupported About ${field}: ${host}")
+                }
             }
+        }
+        if (ad.avatarUrl == "https://raw.githubusercontent.com/Slogerski/Waypoints-Plus/main/remote/avatar.png"
+                && !file("remote/avatar.png").isFile()) {
+            throw new GradleException("Missing remote/avatar.png")
         }
         def entries = documents["top-donate.json"].entries
         if (!(entries instanceof List) || entries.size() > 8) {
@@ -201,6 +212,9 @@ tasks.register("validateReleaseArtifacts") {
         }
 
         def matchedProjects = new HashSet<String>()
+        def presetIcons = fileTree("platforms/fabric/common/src/main/resources/assets/waypointsplus/textures/icons") {
+            include("*.png")
+        }.files.collectEntries { [(it.name): it.bytes] }
         jars.each { jarFile ->
             def spec = activeVersionSpecs.find {
                 jarFile.name.startsWith("waypoints-plus-mc${it.id}-fabric-")
@@ -212,6 +226,21 @@ tasks.register("validateReleaseArtifacts") {
                 throw new GradleException("More than one artifact matched ${spec.project}")
             }
             new JarFile(jarFile).withCloseable { jar ->
+                def iconPrefix = "assets/waypointsplus/textures/icons/"
+                def packagedIcons = jar.entries().findAll { !it.directory && it.name.startsWith(iconPrefix) }
+                if (packagedIcons.size() != presetIcons.size()) {
+                    throw new GradleException("${jarFile.name} has an unexpected preset icon set")
+                }
+                packagedIcons.each { entry ->
+                    def expected = presetIcons[entry.name.substring(iconPrefix.length())]
+                    def actual = jar.getInputStream(entry).withCloseable { it.bytes }
+                    if (expected == null || !Arrays.equals(actual, expected)) {
+                        throw new GradleException("${jarFile.name} has a missing or outdated preset icon: ${entry.name}")
+                    }
+                }
+                if (jar.getJarEntry("assets/waypointsplus/textures/gui/avatar.png") != null) {
+                    throw new GradleException("${jarFile.name} contains the remote About avatar")
+                }
                 if (jar.getJarEntry("com/ogulniega/OgulniegaModApi.class") != null) {
                     throw new GradleException("${jarFile.name} contains the test-only Ogulniega API")
                 }

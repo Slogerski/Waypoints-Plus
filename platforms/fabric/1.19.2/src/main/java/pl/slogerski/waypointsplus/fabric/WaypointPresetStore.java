@@ -18,21 +18,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.Base64;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
 
 final class WaypointPresetStore {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("waypointsplus/presets.json");
-    private static final int MAX_FILE_SIZE = 4 * 1024 * 1024;
+    private static final int MAX_FILE_SIZE = WaypointStyleMigration.MAX_PRESET_BYTES;
     private static final int MAX_PRESETS = 67;
     private static final List<WaypointPreset> PRESETS = new ArrayList<>();
-    private static final Map<UUID, String> ASSIGNMENTS = new HashMap<>();
-    private static final Map<UUID, String> ITEMS = new HashMap<>();
+    private static final Map<String, WaypointPreset> OVERRIDES = new LinkedHashMap<>();
     private static long revision;
     private static long layoutRevision;
     private static boolean loaded;
@@ -45,69 +43,32 @@ final class WaypointPresetStore {
 
     static void initialize() { load(); }
 
-    static String selected(UUID waypoint) {
-        load();
-        return ASSIGNMENTS.getOrDefault(waypoint, "default");
+    static boolean contains(String id) {
+        if ("default".equals(id)) return true;
+        for (WaypointPreset preset : PRESETS) if (preset.id.equals(id)) return true;
+        return false;
     }
 
     static WaypointPreset find(String id) {
-        for (WaypointPreset preset : PRESETS) if (preset.id.equals(id)) return copy(preset);
-        return null;
-    }
-
-    static boolean assign(UUID waypoint, String preset) {
-        return assign(waypoint, preset, selected(waypoint).equals(preset) ? item(waypoint) : "");
-    }
-
-    static String item(UUID waypoint) {
-        load();
-        return ITEMS.getOrDefault(waypoint, "");
-    }
-
-    static boolean assign(UUID waypoint, String preset, String item) {
-        if (waypoint == null) return false;
-        return assignAll(Map.of(waypoint, new Selection(preset, item)));
-    }
-
-    static boolean assignAll(Map<UUID, Selection> selections) {
-        load();
-        if (selections.isEmpty()) return true;
-        if (!writable || selections.size() > 32000) return false;
-        Map<String, WaypointPreset> definitions = new HashMap<>();
-        for (WaypointPreset preset : PRESETS) definitions.put(preset.id, preset);
-        Map<UUID, String> next = new HashMap<>(ASSIGNMENTS);
-        Map<UUID, String> items = new HashMap<>(ITEMS);
-        for (var entry : selections.entrySet()) {
-            UUID waypoint = entry.getKey();
-            Selection selection = entry.getValue();
-            if (waypoint == null || selection == null || selection.preset == null) return false;
-            String preset = selection.preset, item = selection.item;
-            WaypointPreset definition = definitions.get(preset);
-            if (!"default".equals(preset) && definition == null) return false;
-            if (definition == null || !definition.icon || definition.pngIcon) item = "";
-            if (item == null || (!item.isEmpty() && !validItem(item))) return false;
-            if ("default".equals(preset)) next.remove(waypoint);
-            else next.put(waypoint, preset);
-            if (item.isEmpty()) items.remove(waypoint);
-            else items.put(waypoint, item);
+        if ("default".equals(id)) return null;
+        WaypointPreset override = OVERRIDES.get(id);
+        for (WaypointPreset preset : PRESETS) {
+            if (!preset.id.equals(id)) continue;
+            WaypointPreset result;
+            if (override != null) result = copy(override);
+            else if (WaypointPreset.DEFAULT_ICON_ID.equals(id)) result = WaypointPreset.defaultIcon();
+            else result = copy(preset);
+            result.customized = override != null;
+            result.favorite = preset.favorite;
+            return result;
         }
-        if (next.size() > 32000) return false;
-        if (next.equals(ASSIGNMENTS) && items.equals(ITEMS)) return true;
-        return write(PRESETS, next, items);
-    }
-
-    static void forget(Set<UUID> waypoints) {
-        if (waypoints.isEmpty() || !writable) return;
-        Map<UUID, String> next = new HashMap<>(ASSIGNMENTS);
-        if (next.keySet().removeAll(waypoints)) write(PRESETS, next);
+        return null;
     }
 
     static List<WaypointPreset> list() {
         load();
         List<WaypointPreset> result = new ArrayList<>();
-        WaypointPreset defaults = WaypointPreset.classic();
-        defaults.id = "default";
-        defaults.name = "Default";
+        WaypointPreset defaults = WaypointPreset.factoryPreset("default");
         defaults.favorite = WaypointsPlusClient.config().settings().defaultPresetFavorite;
         result.add(defaults);
         WaypointPreset defaultIcon = find(WaypointPreset.DEFAULT_ICON_ID);
@@ -133,7 +94,8 @@ final class WaypointPresetStore {
 
     static boolean save(WaypointPreset preset) {
         load();
-        if (!writable || !preset.valid() || WaypointPreset.builtIn(preset.id)) return false;
+        if (!writable || !WaypointPreset.editable(preset.id) || !preset.valid()) return false;
+        if (WaypointPreset.builtIn(preset.id)) return saveBuiltIn(preset);
         List<WaypointPreset> next = new ArrayList<>(PRESETS);
         int index = -1;
         for (int i = 0; i < next.size(); i++) if (next.get(i).id.equals(preset.id)) index = i;
@@ -141,7 +103,23 @@ final class WaypointPresetStore {
             if (next.size() >= MAX_PRESETS) return false;
             next.add(copy(preset));
         } else next.set(index, copy(preset));
-        boolean saved = write(next, ASSIGNMENTS);
+        boolean saved = write(next, null);
+        if (saved) layoutRevision++;
+        return saved;
+    }
+
+    private static boolean saveBuiltIn(WaypointPreset preset) {
+        WaypointPreset factory = WaypointPreset.factoryPreset(preset.id);
+        WaypointPreset edited = copy(preset);
+        edited.name = factory.name;
+        edited.favorite = factory.favorite;
+        Map<String, WaypointPreset> next = new LinkedHashMap<>(OVERRIDES);
+        if (GSON.toJsonTree(factory).equals(GSON.toJsonTree(edited))) {
+            if (next.remove(preset.id) == null) return true;
+        } else {
+            next.put(preset.id, edited);
+        }
+        boolean saved = write(PRESETS, next, null);
         if (saved) layoutRevision++;
         return saved;
     }
@@ -151,9 +129,7 @@ final class WaypointPresetStore {
         if (!writable || WaypointPreset.builtIn(id)) return false;
         List<WaypointPreset> next = new ArrayList<>(PRESETS);
         if (!next.removeIf(preset -> preset.id.equals(id))) return false;
-        Map<UUID, String> assignments = new HashMap<>(ASSIGNMENTS);
-        assignments.values().removeIf(id::equals);
-        boolean saved = write(next, assignments);
+        boolean saved = write(next, null);
         if (saved) layoutRevision++;
         return saved;
     }
@@ -166,14 +142,16 @@ final class WaypointPresetStore {
                 changed.favorite = value;
                 List<WaypointPreset> next = new ArrayList<>(PRESETS);
                 next.set(next.indexOf(preset), changed);
-                return write(next, ASSIGNMENTS);
+                return write(next, null);
             }
         }
         return false;
     }
 
     static WaypointPreset copy(WaypointPreset preset) {
-        return GSON.fromJson(GSON.toJson(preset), WaypointPreset.class);
+        WaypointPreset result = GSON.fromJson(GSON.toJson(preset), WaypointPreset.class);
+        result.customized = preset.customized;
+        return result;
     }
 
     static String exportPreset(WaypointPreset preset) {
@@ -186,7 +164,7 @@ final class WaypointPresetStore {
     }
 
     static WaypointPreset importPreset(String json) {
-        if (json == null || json.length() > 65536 || !shallowJson(json)) throw new IllegalArgumentException();
+        if (json == null || json.length() > 65536 || !WaypointStyleMigration.shallowJson(json)) throw new IllegalArgumentException();
         JsonObject root = GSON.fromJson(json, JsonObject.class);
         if (root == null || !root.has("format") || !"waypointsplus-preset".equals(root.get("format").getAsString())
                 || !root.has("schemaVersion") || root.get("schemaVersion").getAsInt() != 1) throw new IllegalArgumentException();
@@ -206,16 +184,9 @@ final class WaypointPresetStore {
         PRESETS.add(WaypointPreset.designed());
         if (!Files.exists(FILE)) return;
         try {
-            if (Files.size(FILE) > MAX_FILE_SIZE) throw new IllegalArgumentException();
-            byte[] bytes;
-            try (var stream = Files.newInputStream(FILE)) {
-                bytes = stream.readNBytes(MAX_FILE_SIZE + 1);
-            }
-            if (bytes.length > MAX_FILE_SIZE) throw new IllegalArgumentException();
-            String json = new String(bytes, StandardCharsets.UTF_8);
-            if (!shallowJson(json)) throw new IllegalArgumentException();
-            StoredPresets stored = GSON.fromJson(json, StoredPresets.class);
-            if (stored == null || stored.schemaVersion != 1 || stored.presets == null
+            WaypointStyleMigration.PresetFile data = WaypointStyleMigration.read(FILE);
+            StoredPresets stored = GSON.fromJson(data.root(), StoredPresets.class);
+            if (stored == null || stored.presets == null
                     || stored.presets.size() > MAX_PRESETS) throw new IllegalArgumentException();
             HashSet<String> ids = new HashSet<>();
             for (WaypointPreset preset : stored.presets) {
@@ -251,36 +222,27 @@ final class WaypointPresetStore {
                 PRESETS.add(WaypointPreset.designed());
                 ids.add(WaypointPreset.DESIGNED_ID);
             }
-            if (stored.assignments != null) {
-                if (stored.assignments.size() > 32000) throw new IllegalArgumentException();
-                for (var entry : stored.assignments.entrySet()) {
-                    UUID waypoint = UUID.fromString(entry.getKey());
-                    if (ids.contains(entry.getValue())) ASSIGNMENTS.put(waypoint, entry.getValue());
+            if (stored.builtInOverrides != null) {
+                if (stored.builtInOverrides.size() > 4) throw new IllegalArgumentException();
+                for (var entry : stored.builtInOverrides.entrySet()) {
+                    if ("default".equals(entry.getKey())) continue;
+                    WaypointPreset override = entry.getValue();
+                    if (!WaypointPreset.builtIn(entry.getKey()) || override == null || !entry.getKey().equals(override.id)
+                            || !override.valid()) throw new IllegalArgumentException();
+                    validateImage(override);
                 }
+                OVERRIDES.putAll(stored.builtInOverrides);
             }
-            if (stored.items != null) {
-                if (stored.items.size() > 32000) throw new IllegalArgumentException();
-                for (var entry : stored.items.entrySet()) {
-                    UUID waypoint = UUID.fromString(entry.getKey());
-                    String presetId = ASSIGNMENTS.get(waypoint);
-                    boolean usesItem = PRESETS.stream().anyMatch(preset -> preset.id.equals(presetId) && preset.icon && !preset.pngIcon);
-                    if (usesItem && validItem(entry.getValue())) ITEMS.put(waypoint, entry.getValue());
-                }
-            }
+            if (data.schema() < WaypointStyleMigration.PRESET_SCHEMA && !write(PRESETS, data)) writable = false;
         } catch (IOException | RuntimeException exception) {
+            OVERRIDES.clear();
             PRESETS.clear();
             PRESETS.add(WaypointPreset.defaultIcon());
             PRESETS.add(WaypointPreset.singleIcon());
             PRESETS.add(WaypointPreset.designed());
-            ASSIGNMENTS.clear();
-            ITEMS.clear();
             writable = false;
             LoggerFactory.getLogger("waypointsplus").warn("Cannot read presets.json; writes blocked", exception);
         }
-    }
-
-    private static boolean write(List<WaypointPreset> presets, Map<UUID, String> assignments) {
-        return write(presets, assignments, ITEMS);
     }
 
     static boolean itemExists(String item) {
@@ -298,20 +260,18 @@ final class WaypointPresetStore {
         return id != null && !"minecraft:air".equals(id.toString());
     }
 
-    private static boolean write(List<WaypointPreset> presets, Map<UUID, String> assignments, Map<UUID, String> items) {
+    private static boolean write(List<WaypointPreset> presets, WaypointStyleMigration.PresetFile legacy) {
+        return write(presets, OVERRIDES, legacy);
+    }
+
+    private static boolean write(List<WaypointPreset> presets, Map<String, WaypointPreset> overrides,
+                                 WaypointStyleMigration.PresetFile legacy) {
         Path temporary = FILE.resolveSibling("presets-" + UUID.randomUUID() + ".tmp");
         try {
-            Map<String, String> serialized = new java.util.TreeMap<>();
-            assignments.forEach((id, preset) -> serialized.put(id.toString(), preset));
-            Map<UUID, String> savedItems = new HashMap<>(items);
-            Set<String> itemPresets = new HashSet<>();
-            for (WaypointPreset preset : presets) if (preset.icon && !preset.pngIcon) itemPresets.add(preset.id);
-            savedItems.keySet().removeIf(id -> !itemPresets.contains(assignments.get(id)));
-            Map<String, String> serializedItems = new java.util.TreeMap<>();
-            savedItems.forEach((id, item) -> serializedItems.put(id.toString(), item));
-            String json = GSON.toJson(new StoredPresets(1, presets, serialized, serializedItems));
+            String json = GSON.toJson(new StoredPresets(WaypointStyleMigration.PRESET_SCHEMA, presets, overrides));
             if (json.getBytes(StandardCharsets.UTF_8).length > MAX_FILE_SIZE) return false;
             Files.createDirectories(FILE.getParent());
+            if (legacy != null) WaypointStyleMigration.preserve(FILE, legacy);
             Files.writeString(temporary, json);
             try {
                 Files.move(temporary, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -319,13 +279,11 @@ final class WaypointPresetStore {
                 Files.move(temporary, FILE, StandardCopyOption.REPLACE_EXISTING);
             }
             List<WaypointPreset> saved = new ArrayList<>(presets);
-            Map<UUID, String> savedAssignments = new HashMap<>(assignments);
+            Map<String, WaypointPreset> savedOverrides = new LinkedHashMap<>(overrides);
             PRESETS.clear();
             PRESETS.addAll(saved);
-            ASSIGNMENTS.clear();
-            ASSIGNMENTS.putAll(savedAssignments);
-            ITEMS.clear();
-            ITEMS.putAll(savedItems);
+            OVERRIDES.clear();
+            OVERRIDES.putAll(savedOverrides);
             revision++;
             return true;
         } catch (IOException | RuntimeException exception) {
@@ -346,39 +304,17 @@ final class WaypointPresetStore {
         }
     }
 
-    private static boolean shallowJson(String json) {
-        int depth = 0;
-        boolean quoted = false;
-        boolean escaped = false;
-        for (int i = 0; i < json.length(); i++) {
-            char character = json.charAt(i);
-            if (quoted) {
-                if (escaped) escaped = false;
-                else if (character == '\\') escaped = true;
-                else if (character == '"') quoted = false;
-            } else if (character == '"') quoted = true;
-            else if (character == '{' || character == '[') { if (++depth > 12) return false; }
-            else if (character == '}' || character == ']') { if (--depth < 0) return false; }
-        }
-        return depth == 0 && !quoted;
-    }
-
     private static final class StoredPresets {
         private int schemaVersion;
         private List<WaypointPreset> presets;
-        private Map<String, String> assignments;
-        private Map<String, String> items;
+        private Map<String, WaypointPreset> builtInOverrides;
 
         private StoredPresets() { }
 
-        private StoredPresets(int schemaVersion, List<WaypointPreset> presets,
-                              Map<String, String> assignments, Map<String, String> items) {
+        private StoredPresets(int schemaVersion, List<WaypointPreset> presets, Map<String, WaypointPreset> overrides) {
             this.schemaVersion = schemaVersion;
             this.presets = presets;
-            this.assignments = assignments;
-            this.items = items;
+            this.builtInOverrides = overrides.isEmpty() ? null : overrides;
         }
     }
-
-    record Selection(String preset, String item) { }
 }

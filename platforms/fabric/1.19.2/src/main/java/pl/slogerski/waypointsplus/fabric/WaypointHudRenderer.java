@@ -49,6 +49,7 @@ final class WaypointHudRenderer {
     private static String cachedDimension;
     private static boolean cachedCrossDimensionWaypoints;
     private static int cachedSmartDistance;
+    private static boolean cachedHasIcons;
     private static List<PreparedWaypoint> cachedWaypoints = List.of();
     private static final WaypointRenderLifecycle LIFECYCLE = new WaypointRenderLifecycle();
     private static final Runnable CLEAR_CACHE = WaypointHudRenderer::clearCache;
@@ -83,6 +84,7 @@ final class WaypointHudRenderer {
         SMART_CANDIDATES.clear(); SMART_GROUPS.clear();
         SMART_STACKS.clear(); SMART_REFRESH.reset();
         cachedWaypoints = List.of();
+        cachedHasIcons = false;
         cachedRevision = Long.MIN_VALUE;
         cachedPresetRevision = Long.MIN_VALUE;
         cachedLayoutRevision = Long.MIN_VALUE;
@@ -107,7 +109,6 @@ final class WaypointHudRenderer {
         String dimension = client.world.getRegistryKey().getValue().toString();
         String serverKey = ServerScope.current();
         String profile = store.activeProfile(serverKey);
-        store.claimLegacy(serverKey);
         prepare(store, serverKey, profile, dimension, settings.crossDimensionWaypoints);
         Camera camera = context.camera();
         Vec3d cameraPos = camera.getPos();
@@ -122,7 +123,10 @@ final class WaypointHudRenderer {
         double viewX = -Math.sin(yaw) * cosPitch, viewY = -Math.sin(pitch), viewZ = Math.cos(yaw) * cosPitch;
         VISIBLE_CLASSIC.clear();
         double smartDistanceSquared = (double) settings.smartDistance * settings.smartDistance;
-        if (settings.smartWaypoints) {
+        boolean groupWaypoints = settings.smartWaypoints && WaypointGrouping.canGroup(cachedWaypoints.size(), cachedHasIcons);
+        if (groupWaypoints) {
+            int farCount = 0;
+            boolean farIcon = false;
             for (SmartStack stack : SMART_STACKS) {
                 stack.eligibleMembers = 0;
                 stack.nearest = null;
@@ -144,7 +148,10 @@ final class WaypointHudRenderer {
                 if (prepared.smartDistanceKnown && prepared.smartFar != far) SMART_REFRESH.membershipChanged();
                 prepared.smartDistanceKnown = true;
                 prepared.smartFar = far;
-                if (far && prepared.stack != null) {
+                if (!far) continue;
+                farCount++;
+                farIcon |= prepared.batch != null && prepared.batch.preset.icon;
+                if (prepared.stack != null) {
                     SmartStack stack = prepared.stack;
                     stack.eligibleMembers++;
                     if (prepared.batch != null && prepared.batch.preset.icon) stack.iconMembers++;
@@ -153,9 +160,13 @@ final class WaypointHudRenderer {
                     }
                 }
             }
+            groupWaypoints = WaypointGrouping.canGroup(farCount, farIcon);
         }
-        long now = System.nanoTime();
-        boolean refreshSmart = SMART_REFRESH.due(settings.smartWaypoints, now);
+        if (!groupWaypoints && !SMART_STACKS.isEmpty()) {
+            for (PreparedWaypoint prepared : cachedWaypoints) prepared.stack = null;
+            SMART_STACKS.clear();
+        }
+        boolean refreshSmart = SMART_REFRESH.due(groupWaypoints, System.nanoTime());
         if (refreshSmart) {
             SMART_CANDIDATES.clear();
             SMART_GROUPS.begin(client.getWindow().getScaledWidth(), client.getWindow().getScaledHeight(),
@@ -181,7 +192,7 @@ final class WaypointHudRenderer {
             prepared.distance = distance;
             double visibleDistance = Math.min(distance, MAX_BILLBOARD_DISTANCE);
             float scale = 0.025f * settings.scale * (float) Math.max(1, visibleDistance / 10);
-            prepared.updated = refreshSmart || !settings.smartWaypoints || prepared.batch == null
+            prepared.updated = refreshSmart || !groupWaypoints || prepared.batch == null
                     || !prepared.batch.preset.icon || dot < 0;
             if (prepared.updated) prepared.label.update(client.textRenderer, settings, distance);
             if (prepared.batch != null && dot < -0.15 * distance && visibleDistance > 0
@@ -192,7 +203,7 @@ final class WaypointHudRenderer {
             }
             prepared.label.matrix.set(PresetMatrices.read(matrices.peek().getPositionMatrix())).translate((float) dx, (float) dy, (float) dz)
                     .rotate(PresetMatrices.rotation(camera.getRotation())).scale(-scale, -scale, scale);
-            if (settings.smartWaypoints && prepared.smartFar && prepared.stack != null
+            if (groupWaypoints && prepared.smartFar && prepared.stack != null
                     && prepared.batch != null && prepared.batch.preset.icon) {
                 SmartStack stack = prepared.stack;
                 if (stack.representative == null
@@ -210,7 +221,7 @@ final class WaypointHudRenderer {
             }
         }
         if (refreshSmart) rebuildSmart(client, settings);
-        if (settings.smartWaypoints) {
+        if (groupWaypoints) {
             VISIBLE_CLASSIC.removeIf(prepared -> prepared.smartFar && prepared.stack != null && prepared.stack.collapsed());
             for (PresetBatch batch : PRESETS.values()) {
                 for (PreparedWaypoint prepared : batch.visible) {
@@ -301,7 +312,8 @@ final class WaypointHudRenderer {
         SMART_CANDIDATES.removeIf(prepared -> prepared.group < 0);
         SMART_GROUPS.finish();
         for (PreparedWaypoint prepared : SMART_CANDIDATES) {
-            if (!SMART_GROUPS.collapsed(prepared.group) || !SMART_GROUPS.representative(prepared.group)) continue;
+            if (!SMART_GROUPS.collapsed(prepared.group) || !SMART_GROUPS.representative(prepared.group)
+                    || !SMART_GROUPS.denseGroup(prepared.group)) continue;
             updateSmartLabel(prepared, smartNearest(candidatesByGroup[SMART_GROUPS.nearestIndex(prepared.group)]),
                     SMART_GROUPS.groupSize(prepared.group), client, settings);
             WaypointLabel label = prepared.smartLabel;
@@ -406,12 +418,12 @@ final class WaypointHudRenderer {
             if (Double.isNaN(scale)) continue;
             DisplayTarget target = new DisplayTarget(Math.floor(waypoint.x() * scale) + 0.5, waypoint.y(),
                     Math.floor(waypoint.z() * scale) + 0.5);
-            String presetId = WaypointPresetStore.selected(waypoint.id());
+            String presetId = waypoint.presetId();
             PresetBatch batch = null;
             if (!"default".equals(presetId)) {
                 WaypointPreset definition = definitions.computeIfAbsent(presetId, WaypointPresetStore::find);
                 String item = definition != null && definition.icon && !definition.pngIcon
-                        ? WaypointPresetStore.item(waypoint.id()) : "";
+                        ? waypoint.iconId() : "";
                 String batchKey = presetId + "|" + item;
                 batch = PRESETS.get(batchKey);
                 if (batch == null) {
@@ -432,6 +444,7 @@ final class WaypointHudRenderer {
         for (PresetBatch batch : previous.values()) batch.close();
         SMART_STACKS.clear(); SMART_CANDIDATES.clear(); SMART_REFRESH.reset();
         cachedWaypoints = List.copyOf(prepared);
+        cachedHasIcons = PRESETS.values().stream().anyMatch(batch -> batch.preset.icon);
         cachedRevision = store.waypointRevision(); cachedPresetRevision = presetRevision;
         cachedLayoutRevision = layoutRevision;
         cachedServerKey = serverKey; cachedProfile = profile; cachedDimension = dimension;
@@ -523,7 +536,7 @@ final class WaypointHudRenderer {
             this.dense = dense;
         }
 
-        boolean valid() { return eligibleMembers >= 3 && iconMembers > 0; }
+        boolean valid() { return WaypointGrouping.canGroup(eligibleMembers, iconMembers > 0); }
         boolean collapsed() { return valid() && representative != null; }
     }
 

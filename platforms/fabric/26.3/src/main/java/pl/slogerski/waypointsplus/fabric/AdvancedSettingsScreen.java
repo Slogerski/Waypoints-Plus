@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class AdvancedSettingsScreen extends Screen {
-    private static final int CONTENT_HEIGHT = 330;
+    private static final int CONTENT_HEIGHT = 305;
     private static final int SCROLL_STEP = 18;
     private static final int SCROLL_TRACK = 0x805A5A5A;
     private static final int SCROLL_THUMB = 0xFF969696;
@@ -50,29 +50,26 @@ final class AdvancedSettingsScreen extends Screen {
         scrollChild(Button.builder(Component.literal(UiText.get("Presets", "Szablony")),
                 button -> minecraft.gui.setScreen(new WaypointPresetsScreen(this)))
                 .pos(left + 10, 0).size(296, 18).build(), 6);
-        scrollChild(Button.builder(Component.literal(UiText.get("Fights Alerts", "Alerty walki")),
-                button -> minecraft.gui.setScreen(new FightAlertsScreen(this)))
-                .pos(left + 10, 0).size(296, 18).build(), 31);
         scrollChild(Button.builder(Component.literal(settings.deathWaypoints ? "ON" : "OFF"),
                 button -> {
                     settings.deathWaypoints = !settings.deathWaypoints;
                     button.setMessage(Component.literal(settings.deathWaypoints ? "ON" : "OFF"));
                     markDirty();
                 })
-                .pos(left + 224, 0).size(82, 18).build(), 56);
+                .pos(left + 224, 0).size(82, 18).build(), 31);
         scrollChild(Button.builder(Component.literal(settings.menuBackground ? "ON" : "OFF"),
                 button -> toggleMenuBackground(button))
-                .pos(left + 224, 0).size(82, 18).build(), 81);
+                .pos(left + 224, 0).size(82, 18).build(), 56);
         scrollChild(Button.builder(Component.literal(settings.crossDimensionWaypoints ? "ON" : "OFF"),
                 button -> toggleCrossDimensionWaypoints(button))
-                .pos(left + 224, 0).size(82, 18).build(), 106);
-        scale = field(left + 224, 131, 82, String.valueOf(settings.scale), "Scale");
+                .pos(left + 224, 0).size(82, 18).build(), 81);
+        scale = field(left + 224, 106, 82, String.valueOf(settings.scale), "Scale");
         scale.setMaxLength(5);
         scale.setResponder(value -> applyScale());
-        textColor = field(left + 224, 156, 82, String.format("%08X", settings.textArgb), "Text");
+        textColor = field(left + 224, 131, 82, String.format("%08X", settings.textArgb), "Text");
         textColor.setMaxLength(9);
         textColor.setResponder(value -> applyArgb(value, true));
-        backgroundColor = field(left + 224, 181, 82, String.format("%08X", settings.backgroundArgb), "Background");
+        backgroundColor = field(left + 224, 156, 82, String.format("%08X", settings.backgroundArgb), "Background");
         backgroundColor.setMaxLength(9);
         backgroundColor.setResponder(value -> applyArgb(value, false));
         markerTint = new EditBox(font, left + 229, 0, 72, 10,
@@ -81,24 +78,24 @@ final class AdvancedSettingsScreen extends Screen {
         markerTint.setMaxLength(3);
         markerTint.setValue(Integer.toString(settings.markerTintPercent));
         markerTint.setResponder(value -> applyMarkerTint());
-        scrollChild(markerTint, 211);
+        scrollChild(markerTint, 186);
         scrollChild(Button.builder(Component.literal(UiText.get("Palette", "Paleta")),
                 button -> openColorPicker(true))
-                .pos(left + 154, 0).size(64, 18).build(), 156);
+                .pos(left + 154, 0).size(64, 18).build(), 131);
         scrollChild(Button.builder(Component.literal(UiText.get("Palette", "Paleta")),
                 button -> openColorPicker(false))
-                .pos(left + 154, 0).size(64, 18).build(), 181);
+                .pos(left + 154, 0).size(64, 18).build(), 156);
         scrollChild(Button.builder(Component.literal(settings.matchTextToBorder ? "ON" : "OFF"),
                 button -> toggleTextBorderMatch(button))
-                .pos(left + 224, 0).size(82, 18).build(), 231);
+                .pos(left + 224, 0).size(82, 18).build(), 206);
         scrollChild(Button.builder(Component.literal(settings.smartWaypoints ? "ON" : "OFF"), button -> {
             settings.smartWaypoints = !settings.smartWaypoints;
             button.setMessage(Component.literal(settings.smartWaypoints ? "ON" : "OFF"));
             markDirty();
         }).pos(left + 224, 0).size(82, 18).tooltip(Tooltip.create(Component.literal(UiText.get(
                 "Merge groups of 3 or more overlapping icons beyond Grouping Distance. Keep the nearest icon.",
-                "Scalaj grupy co najmniej 3 nakładających się ikon powyżej odległości grupowania. Zachowaj najbliższą ikonę.")))).build(), 256);
-        smartDistance = field(left + 224, 281, 82, Integer.toString(settings.smartDistance),
+                "Scalaj grupy co najmniej 3 nakładających się ikon powyżej odległości grupowania. Zachowaj najbliższą ikonę.")))).build(), 231);
+        smartDistance = field(left + 224, 256, 82, Integer.toString(settings.smartDistance),
                 UiText.get("Grouping Distance", "Odległość grupowania"));
         smartDistance.setMaxLength(6);
         smartDistance.setResponder(this::applySmartDistance);
@@ -106,7 +103,7 @@ final class AdvancedSettingsScreen extends Screen {
             settings.metersOnly = !settings.metersOnly;
             button.setMessage(Component.literal(settings.metersOnly ? "ON" : "OFF"));
             markDirty();
-        }).pos(left + 224, 0).size(82, 18).build(), 306);
+        }).pos(left + 224, 0).size(82, 18).build(), 281);
         fixedChild(Button.builder(Component.literal(UiText.get("Reset Settings", "Resetuj ustawienia")),
                 button -> resetSettings())
                 .pos(left + 94, top + 224).size(132, 20).build());
@@ -303,33 +300,33 @@ final class AdvancedSettingsScreen extends Screen {
         GuiPalette.panel(context, left, top, left + 316, top + 256);
         int contentTop = viewportTop() - (int)Math.round(scrollOffset);
         context.enableScissor(left + 4, viewportTop(), left + 307, viewportBottom());
-        for (int y : new int[] {76, 101, 126, 151, 176, 201, 226, 251, 276, 301}) {
+        for (int y : new int[] {51, 76, 101, 126, 151, 176, 201, 226, 251, 276}) {
             drawSeparator(context, left + 12, contentTop + y - 3);
         }
+        GuiPalette.input(context, left + 224, contentTop + 106, 82, 18);
         GuiPalette.input(context, left + 224, contentTop + 131, 82, 18);
         GuiPalette.input(context, left + 224, contentTop + 156, 82, 18);
         GuiPalette.input(context, left + 224, contentTop + 181, 82, 18);
-        GuiPalette.input(context, left + 224, contentTop + 206, 82, 18);
-        GuiPalette.input(context, left + 224, contentTop + 281, 82, 18);
+        GuiPalette.input(context, left + 224, contentTop + 256, 82, 18);
         context.text(font, UiText.get("Death Waypoints", "Waypointy śmierci"),
-                left + 12, contentTop + 61, 0xFFD9E2F0);
+                left + 12, contentTop + 36, 0xFFD9E2F0);
         context.text(font, UiText.get("Blurred Background", "Rozmyte tło"),
-                left + 12, contentTop + 86, 0xFFD9E2F0);
+                left + 12, contentTop + 61, 0xFFD9E2F0);
         context.text(font, UiText.get("Cross-dimensional", "Między wymiarami"),
-                left + 12, contentTop + 111, 0xFFD9E2F0);
-        context.text(font, UiText.get("Scale", "Skala"), left + 12, contentTop + 136, 0xFFD9E2F0);
-        context.text(font, UiText.get("Default Text", "Domyślny tekst"), left + 12, contentTop + 161, 0xFFD9E2F0);
-        context.text(font, UiText.get("Default Background", "Domyślne tło"), left + 12, contentTop + 186, 0xFFD9E2F0);
+                left + 12, contentTop + 86, 0xFFD9E2F0);
+        context.text(font, UiText.get("Scale", "Skala"), left + 12, contentTop + 111, 0xFFD9E2F0);
+        context.text(font, UiText.get("Default Text", "Domyślny tekst"), left + 12, contentTop + 136, 0xFFD9E2F0);
+        context.text(font, UiText.get("Default Background", "Domyślne tło"), left + 12, contentTop + 161, 0xFFD9E2F0);
         context.text(font, UiText.get("Marker Tint (%)", "Zabarwienie znacznika (%)"),
-                left + 12, contentTop + 211, 0xFFD9E2F0);
+                left + 12, contentTop + 186, 0xFFD9E2F0);
         context.text(font, UiText.get("Match Text To Border", "Dopasuj tekst do obramowania"),
-                left + 12, contentTop + 236, 0xFFD9E2F0);
+                left + 12, contentTop + 211, 0xFFD9E2F0);
         context.text(font, UiText.get("Waypoint Grouping", "Grupowanie waypointów"),
-                left + 12, contentTop + 261, 0xFFD9E2F0);
+                left + 12, contentTop + 236, 0xFFD9E2F0);
         context.text(font, UiText.get("Grouping Distance", "Odległość grupowania"),
-                left + 12, contentTop + 286, 0xFFD9E2F0);
+                left + 12, contentTop + 261, 0xFFD9E2F0);
         context.text(font, UiText.get("Meters Only", "Tylko metry"),
-                left + 12, contentTop + 311, 0xFFD9E2F0);
+                left + 12, contentTop + 286, 0xFFD9E2F0);
         for (ScrollEntry entry : scrollWidgets) {
             if (entry.widget.visible) entry.widget.extractRenderState(context, mouseX, mouseY, delta);
         }

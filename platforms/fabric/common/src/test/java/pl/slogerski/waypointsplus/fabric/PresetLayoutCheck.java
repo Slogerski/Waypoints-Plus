@@ -48,6 +48,12 @@ public final class PresetLayoutCheck {
         equal(4, layout.top(5), "Padding added outside the text bounds");
         equal(19, layout.bottom(5), "Fractional bounds round outward");
         designedLayout();
+        resizeIcon();
+        resizeText();
+        resizeAttachedText();
+        scaleFields();
+        footerLayout();
+        classicIcon();
     }
 
     private static void designedLayout() {
@@ -74,6 +80,158 @@ public final class PresetLayoutCheck {
         float distanceY = previous.top(1);
         if (!layout.detach(preset, 1, 1)) throw new AssertionError("Designed text detach failed");
         equal(distanceY, preset.distance.y, "Designed position after detaching");
+    }
+
+    private static void resizeIcon() {
+        WaypointPreset preset = new WaypointPreset();
+        preset.icon = true;
+        preset.iconX = 12;
+        preset.iconY = 8;
+        WaypointPresetLayout layout = new WaypointPresetLayout();
+        layout.set(4, preset.iconX, preset.iconY, 16, 16, true);
+        layout.resolve(preset);
+        var drag = new PresetResize(preset, layout, 4, 100, 100, 2);
+        drag.drag(132, 132);
+        equal(2, preset.iconScale, "Icon grows proportionally at zoom 2");
+        equal(12, preset.iconX, "Icon resize keeps the left edge");
+        equal(8, preset.iconY, "Icon resize keeps the top edge");
+        drag.drag(0, 0);
+        equal(WaypointPreset.MIN_SCALE, preset.iconScale, "Minimum icon scale");
+        drag.drag(10000, 10000);
+        equal(WaypointPreset.MAX_SCALE, preset.iconScale, "Maximum icon scale");
+        drag.drag(100, 100);
+        equal(1, preset.iconScale, "Returning to the initial pointer restores the scale");
+        if (drag.changed()) throw new AssertionError("Returning to the initial scale should not rebuild the editor");
+        var handle = new PresetResize.Handle(25, 30);
+        if (!handle.contains(22, 27) || !handle.contains(28, 33) || handle.contains(29, 33)) {
+            throw new AssertionError("The entire visible handle should be clickable");
+        }
+    }
+
+    private static void resizeText() {
+        for (int index = 0; index < 4; index++) {
+            WaypointPreset preset = new WaypointPreset();
+            var part = preset.part(index);
+            part.enabled = true;
+            part.x = 0;
+            part.y = 12;
+            WaypointPresetLayout layout = new WaypointPresetLayout();
+            setText(layout, preset, index);
+            layout.resolve(preset);
+            float left = layout.left(index), top = layout.top(index);
+            var drag = new PresetResize(preset, layout, index, 100, 100, 2);
+            drag.drag(180, 118);
+            equal(2, part.scale, "Text scales without scaling its fixed margins");
+            setText(layout, preset, index);
+            layout.resolve(preset);
+            equal(left, layout.left(index), "Text resize keeps the left edge");
+            equal(top, layout.top(index), "Text resize keeps the top edge");
+        }
+    }
+
+    private static void resizeAttachedText() {
+        WaypointPreset preset = new WaypointPreset();
+        preset.icon = true;
+        var part = preset.coordinates;
+        part.enabled = true;
+        part.horizontal = new WaypointPreset.Anchor(4, 1, 1, -2);
+        part.vertical = new WaypointPreset.Anchor(4, 3, 3, 1);
+        WaypointPresetLayout layout = new WaypointPresetLayout();
+        layout.set(4, 50, 40, 16, 16, true);
+        setText(layout, preset, 2);
+        layout.resolve(preset);
+        float left = layout.left(2), top = layout.top(2);
+        new PresetResize(preset, layout, 2, 100, 100, 1).drag(140, 109);
+        setText(layout, preset, 2);
+        layout.resolve(preset);
+        equal(left, layout.left(2), "Attached text resize keeps the left edge");
+        equal(top, layout.top(2), "Attached text resize keeps the top edge");
+        if (part.horizontal.target != 4 || part.vertical.target != 4 || !WaypointPresetLayout.valid(preset)) {
+            throw new AssertionError("Resizing should preserve attached elements");
+        }
+
+        preset.icon = false;
+        layout.set(4, 50, 40, 16, 16, false);
+        setText(layout, preset, 2);
+        layout.resolve(preset);
+        left = layout.left(2);
+        float horizontalGap = part.horizontal.offset;
+        new PresetResize(preset, layout, 2, 100, 100, 1).drag(140, 109);
+        setText(layout, preset, 2);
+        layout.resolve(preset);
+        equal(horizontalGap, part.horizontal.offset, "Resize does not edit an inactive attachment");
+        equal(left, layout.left(2), "Inactive attachment follows unanchored positioning");
+    }
+
+    private static void setText(WaypointPresetLayout layout, WaypointPreset preset, int index) {
+        var part = preset.part(index);
+        float width = 40 * part.scale;
+        layout.setText(preset, index, part.x - width / 2, part.y, width, 9 * part.scale, true);
+    }
+
+    private static void scaleFields() {
+        var footer = new StringBuilder("0,40");
+        var sidebar = new StringBuilder("1.00");
+        var other = new StringBuilder("1.88");
+        var fields = new PresetScaleFields<StringBuilder>(StringBuilder::toString,
+                (box, text) -> box.replace(0, box.length(), text));
+        fields.add(2, footer);
+        fields.add(2, sidebar);
+        fields.add(4, other);
+        float scale = PresetScaleFields.parse(footer.toString());
+        equal(0.40f, scale, "Decimal comma is accepted");
+        equal(1.88f, PresetScaleFields.parse(other.toString()), "Decimal point is accepted");
+        fields.sync(2, scale, footer);
+        if (!"0,40".contentEquals(footer) || !"0.40".contentEquals(sidebar) || !"1.88".contentEquals(other)) {
+            throw new AssertionError("Only other fields for the edited part should synchronize");
+        }
+        fields.sync(2, 1, null);
+        if (!"1.00".contentEquals(footer) || !"1.00".contentEquals(sidebar) || !"1.88".contentEquals(other)) {
+            throw new AssertionError("Reset should return only the selected object to a scale of 1.00");
+        }
+        for (String invalid : new String[]{"", "0.", "0.24", "8.01", "NaN", "Infinity"}) {
+            if (!Float.isNaN(PresetScaleFields.parse(invalid))) throw new AssertionError("Invalid scale accepted: " + invalid);
+        }
+        equal(0.8007152f, PresetScaleFields.parse(PresetScaleFields.format(0.8007152f)), "Imported scale keeps its precision");
+    }
+
+    private static void footerLayout() {
+        for (int right : new int[]{394, 620}) {
+            var footer = PresetEditorFooter.layout(0, right, 85, 110);
+            if (footer.resetX() != 8 || footer.resetX() + footer.resetWidth() >= footer.scaleX()
+                    || footer.scaleX() + PresetEditorFooter.SCALE_WIDTH >= footer.saveX()
+                    || footer.saveX() + footer.actionWidth() >= footer.exitX()
+                    || footer.exitX() + footer.actionWidth() >= footer.restoreX()
+                    || footer.restoreX() + footer.restoreWidth() != right - 8) {
+                throw new AssertionError("Footer buttons must not overlap");
+            }
+        }
+        if (PresetEditorFooter.layout(0, 394, 85, -1).restoreWidth() != 0) {
+            throw new AssertionError("Custom presets should not have a factory reset");
+        }
+    }
+
+    private static void classicIcon() {
+        WaypointPreset preset = new WaypointPreset();
+        preset.id = WaypointPreset.DEFAULT_ICON_ID;
+        if (WaypointPreset.editable(preset.id) || WaypointPreset.editable("default")) {
+            throw new AssertionError("Classic presets must not be editable");
+        }
+        if (!preset.classicIcon()) throw new AssertionError("Original Default + Icon should keep the classic renderer");
+        preset.customized = true;
+        if (preset.classicIcon()) throw new AssertionError("Existing Default + Icon overrides must keep their layout");
+        WaypointPreset single = WaypointPreset.singleIcon();
+        if (!WaypointPreset.editable(single.id) || !"waypointsplus:exclamation".equals(single.item)
+                || !single.icon || single.iconLinked || !single.distanceLinked || single.padding != 0) {
+            throw new AssertionError("Single Icon must keep the new factory layout");
+        }
+        equal(-7.128482f, single.iconX, "Single Icon icon X");
+        equal(-6.3678603f, single.iconY, "Single Icon icon Y");
+        equal(0.6671876f, single.distance.x, "Single Icon distance X");
+        equal(16.005842f, single.distance.y, "Single Icon distance Y");
+        if (!"waypointsplus:heart".equals(WaypointPreset.designed().item)) {
+            throw new AssertionError("Designed must use the built-in heart");
+        }
     }
 
     private static void equal(float expected, float actual, String scenario) {

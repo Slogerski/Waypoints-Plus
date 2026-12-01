@@ -16,7 +16,7 @@ import pl.slogerski.waypointsplus.fabric.remote.RemoteImagePolicy;
 
 final class RemoteImageTexture implements AutoCloseable {
     private static final ThreadPoolExecutor DECODER = decoder();
-    private static final Identifier TEXTURE_ID = Identifier.of("waypointsplus", "dynamic/about_ad");
+    private final Identifier textureId;
 
     private final MinecraftClient client = MinecraftClient.getInstance();
     private volatile int generation;
@@ -25,9 +25,14 @@ final class RemoteImageTexture implements AutoCloseable {
     private int width;
     private int height;
 
+    RemoteImageTexture(String name) {
+        textureId = Identifier.of("waypointsplus", "dynamic/" + name);
+    }
+
     void load(Path file) {
         int request = ++generation;
         if (pending != null) pending.cancel(false);
+        DECODER.purge();
         pending = DECODER.submit(() -> decode(file, request));
     }
 
@@ -71,8 +76,8 @@ final class RemoteImageTexture implements AutoCloseable {
         NativeImageBackedTexture texture = null;
         try {
             texture = new NativeImageBackedTexture(() -> "waypointsplus/about-ad", image);
-            client.getTextureManager().registerTexture(TEXTURE_ID, texture);
-            identifier = TEXTURE_ID;
+            client.getTextureManager().registerTexture(textureId, texture);
+            identifier = textureId;
             width = imageWidth;
             height = imageHeight;
         } catch (RuntimeException exception) {
@@ -102,7 +107,7 @@ final class RemoteImageTexture implements AutoCloseable {
     }
 
     private static ThreadPoolExecutor decoder() {
-        return new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(1), task -> {
+        return new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(2), task -> {
             Thread thread = new Thread(task, "Waypoints Plus image decoder");
             thread.setDaemon(true);
             return thread;

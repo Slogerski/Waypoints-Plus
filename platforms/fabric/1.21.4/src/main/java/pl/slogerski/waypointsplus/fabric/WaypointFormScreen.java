@@ -10,8 +10,6 @@ import net.minecraft.client.gui.widget.PressableWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
@@ -20,6 +18,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.function.IntSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,6 +28,7 @@ abstract class WaypointFormScreen extends Screen {
     private static final Identifier PRIVACY_ICON = Identifier.of("waypointsplus", "textures/gui/incognito.png");
     private static final Identifier PRIVACY_TEXTURE = Identifier.of("waypointsplus", "dynamic/incognito_icon");
     private static final int ICON_SIZE = 18;
+    private static final int CLIPBOARD_TEXTURE_SIZE = ICON_SIZE * 4;
     private static final int ICON_SPACING = 4;
     private static final int COORDINATE_GAP = 8;
     private static final int ICON_GAP = 12;
@@ -41,6 +41,8 @@ abstract class WaypointFormScreen extends Screen {
     private NativeImageBackedTexture privacyTexture;
     private int privacyTextureWidth, privacyTextureHeight;
     private boolean presetsVisible;
+    private WaypointPresetList presetList;
+    private int presetScroll = -1;
     protected String selectedPreset = "default";
     protected String selectedItem = "";
     private int nameLeft, nameWidth;
@@ -59,7 +61,7 @@ abstract class WaypointFormScreen extends Screen {
     }
 
     @Override protected void init() {
-        int presetPanelWidth = Math.min(120, width / 3);
+        int presetPanelWidth = PresetPreferences.sidebarWidth(width, textRenderer.getWidth(WaypointPreset.classicDisplayName()));
         int sidebarWidth = presetsVisible ? presetPanelWidth + 8 : 0;
         panelWidth = Math.min(330, width - 12 - sidebarWidth);
         panelLeft = (width - panelWidth - sidebarWidth) / 2 + sidebarWidth;
@@ -75,13 +77,20 @@ abstract class WaypointFormScreen extends Screen {
         int bottomButtonWidth = (contentWidth - 8) / 2;
 
         WaypointPreset preset = WaypointPresetStore.find(selectedPreset);
-        boolean itemIcon = preset != null && preset.icon && !preset.pngIcon;
+        boolean fastest = "default".equals(selectedPreset);
+        boolean itemIcon = fastest || (preset != null && preset.icon && !preset.pngIcon);
         nameLeft = panelLeft + 10 + (itemIcon ? 26 : 0);
         nameWidth = contentWidth - (itemIcon ? 26 : 0);
         name = field(nameLeft, panelTop + 46, nameWidth, pendingName, 64, "Name");
         if (itemIcon) {
-            String item = selectedItem.isEmpty() ? preset.item : selectedItem;
-            addDrawableChild(new ItemIconButton(panelLeft + 10, panelTop + 46, item));
+            String item = fastest ? "" : (selectedItem.isEmpty() ? preset.item : selectedItem);
+            addDrawableChild(new ItemIconButton(panelLeft + 10, panelTop + 46, item, this::borderColor, () -> {
+                snapshot();
+                client.setScreen(new PresetItemScreen(this, value -> {
+                    if (fastest) selectedPreset = WaypointPreset.DESIGNED_ID;
+                    selectedItem = value;
+                }));
+            }));
         }
         xField = coordinateField(panelLeft + 10, pendingX, "X");
         yField = coordinateField(yFieldLeft, pendingY, "Y");
@@ -96,9 +105,10 @@ abstract class WaypointFormScreen extends Screen {
             clearAndInit();
         })
                 .dimensions(panelLeft + 10, panelTop + 120, presetWidth, 20).build());
+        presetList = null;
         if (presetsVisible) {
-            addDrawableChild(new WaypointPresetList(textRenderer, panelLeft - presetPanelWidth - 8,
-                    panelTop, presetPanelWidth, 196, () -> WaypointsPlusClient.config().saveSettings(),
+            presetList = addDrawableChild(new WaypointPresetList(textRenderer, panelLeft - presetPanelWidth - 8,
+                    panelTop, presetPanelWidth, 196, this::openPresetActions,
                     selectedPreset, id -> {
                         if (id.equals(selectedPreset)) return;
                         snapshot();
@@ -106,6 +116,7 @@ abstract class WaypointFormScreen extends Screen {
                         selectedItem = "";
                         clearAndInit();
                     }));
+            presetList.restoreScroll(presetScroll);
         }
         addDrawableChild(ButtonWidget.builder(Text.literal(UiText.get("Settings", "Ustawienia"))
                 .styled(style -> style.withColor(borderColor())), b -> {
@@ -178,7 +189,18 @@ abstract class WaypointFormScreen extends Screen {
         super.removed();
     }
 
+    private void openPresetActions(WaypointPreset preset) {
+        snapshot();
+        client.setScreen(new PresetActionsScreen(preset, WaypointsPlusClient.config()::saveSettings, () -> {
+            if (this instanceof CreateWaypointScreen && !preset.id.equals(selectedPreset)) {
+                selectedPreset = preset.id;
+                selectedItem = "";
+            }
+        }, () -> client.setScreen(this)));
+    }
+
     private void snapshot() {
+        if (presetList != null) presetScroll = presetList.scrollPosition();
         pendingName = name.getText();
         pendingX = xField.getText();
         pendingY = yField.getText();
@@ -271,24 +293,27 @@ abstract class WaypointFormScreen extends Screen {
         catch (RuntimeException ignored) { return 0xFF00F5FF; }
     }
 
-    private final class ItemIconButton extends PressableWidget {
-        private final ItemStack item;
+    static final class ItemIconButton extends PressableWidget {
+        private final PresetIconArt item;
+        private final IntSupplier border;
+        private final Runnable select;
 
-        private ItemIconButton(int x, int y, String itemId) {
+        ItemIconButton(int x, int y, String itemId, IntSupplier border, Runnable select) {
             super(x, y, 20, 20, Text.literal(UiText.get("Select Icon", "Wybierz ikonę")));
-            item = new ItemStack(Registries.ITEM.get(Identifier.of(WaypointPreset.displayItem(itemId))));
+            this.border = border;
+            this.select = select;
+            item = itemId.isEmpty() ? null : new PresetIconArt(itemId);
             setTooltip(Tooltip.of(getMessage()));
         }
 
         @Override public void onPress() {
-            snapshot();
-            client.setScreen(new PresetItemScreen(WaypointFormScreen.this, value -> selectedItem = value));
+            select.run();
         }
 
         @Override protected void renderWidget(DrawContext context, int mouseX, int mouseY, float delta) {
-            GuiPalette.input(context, getX(), getY(), 20, 20, borderColor());
+            GuiPalette.input(context, getX(), getY(), 20, 20, border.getAsInt());
             if (isHovered() || isFocused()) context.fill(getX() + 1, getY() + 1, getX() + 19, getY() + 19, 0x30FFFFFF);
-            context.drawItem(item, getX() + 2, getY() + 2);
+            if (item != null) item.draw(context, getX() + 2, getY() + 2);
         }
 
         @Override protected void appendClickableNarrations(NarrationMessageBuilder builder) {
@@ -308,7 +333,7 @@ abstract class WaypointFormScreen extends Screen {
 
         @Override protected void renderWidget(DrawContext context, int mouseX, int mouseY, float delta) {
             context.drawTexture(RenderLayer::getGuiTextured, PASTE_ICON, getX(), getY(),
-                    0.0f, 0.0f, ICON_SIZE, ICON_SIZE, 512, 512, 512, 512);
+                    0.0f, 0.0f, ICON_SIZE, ICON_SIZE, CLIPBOARD_TEXTURE_SIZE, CLIPBOARD_TEXTURE_SIZE, CLIPBOARD_TEXTURE_SIZE, CLIPBOARD_TEXTURE_SIZE);
         }
 
         @Override protected void appendClickableNarrations(NarrationMessageBuilder builder) {

@@ -41,6 +41,8 @@ def textureBackends = [
 if (!codeFamilies.containsKey(platformSpec.id) || !textureBackends.containsKey(platformSpec.id)) {
     throw new GradleException("No explicit code family for ${platformSpec.id}")
 }
+def iconBackend = platformSpec.id == "1.19.2" ? "legacy"
+    : platformSpec.id == "1.21.5" ? "yarn-registered" : textureBackends[platformSpec.id]
 
 base {
     archivesName = "waypoints-plus-mc${platformSpec.id}-fabric"
@@ -56,12 +58,16 @@ sourceSets {
     main {
         java.srcDir(project(":common").file("src/main/java"))
         java.srcDir(rootProject.file("platforms/fabric/common/src/main/java"))
+        java.srcDir(rootProject.file("platforms/fabric/icon-backends/${iconBackend}/src/main/java"))
+        resources.srcDir(rootProject.file("platforms/fabric/common/src/main/resources"))
         java.srcDir(rootProject.file("platforms/fabric/${codeFamilies[platformSpec.id]}/src/main/java"))
         java.srcDir(rootProject.file(
             "platforms/fabric/remote-texture/${textureBackends[platformSpec.id]}/src/main/java"
         ))
     }
 }
+
+apply from: rootProject.file("gradle/fabric-shared-platform-sources.gradle")
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraftVersion}"

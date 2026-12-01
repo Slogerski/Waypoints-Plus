@@ -6,8 +6,6 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 
 import java.io.IOException;
@@ -18,14 +16,14 @@ final class WaypointPresetPreview implements AutoCloseable {
     private final WaypointPreset preset;
     private final WaypointPresetLayout layout = new WaypointPresetLayout();
     private final TextRenderer textRenderer;
-    private final ItemStack item;
+    private final PresetIconArt item;
     private NativeImageBackedTexture texture;
     private int imageSize;
 
     WaypointPresetPreview(WaypointPreset preset, TextRenderer textRenderer) {
         this.preset = preset;
         this.textRenderer = textRenderer;
-        item = new ItemStack(Registries.ITEM.get(Identifier.of(WaypointPreset.displayItem(preset.item))));
+        item = new PresetIconArt(preset.item);
         if (!preset.png.isEmpty()) loadImage();
     }
 
@@ -146,7 +144,7 @@ final class WaypointPresetPreview implements AutoCloseable {
             if (preset.pngIcon && texture != null) {
                 context.drawTexture(RenderLayer::getGuiTextured, PNG_TEXTURE, 0, 0, 0f, 0f,
                         16, 16, imageSize, imageSize, imageSize, imageSize);
-            } else if (!preset.pngIcon) context.drawItem(item, 0, 0);
+            } else if (!preset.pngIcon) item.draw(context, 0, 0);
             context.getMatrices().pop();
         }
         if (selected >= 0 && (selected == 4 ? preset.icon : part(selected).enabled)) {

@@ -10,11 +10,24 @@
 
 **Waypoints Plus** is a client-side Minecraft Fabric mod with custom waypoint icons, editable presets, waypoint grouping and clipboard sharing.
 
-Mark bases, organize locations into profiles and build your own waypoint layouts. Hide coordinate fields with Incognito Mode, or send your team a prepared Fight Alert through Discord or in-game messages.
+Mark bases, organize locations into profiles and build your own waypoint layouts. Hide coordinate fields with Incognito Mode.
 
 **No server installation is required.**
 
-## Create waypoints your way
+[Read the documentation](https://slogerski.github.io/Waypoints-Plus/?lang=en)
+
+## Installation
+
+Install [Fabric Loader](https://fabricmc.net/) and [Fabric API](https://modrinth.com/mod/fabric-api), then place the Waypoints Plus JAR for your Minecraft version in your `mods` folder.
+
+Check the **Versions** tab for available builds and their requirements. Use the file marked for your Minecraft version.
+
+Waypoints Plus runs on the client and does not need to be installed on the server.
+
+## Features
+
+<details>
+<summary><strong>Creating waypoints</strong></summary>
 
 Save your current position or enter coordinates manually. Choose a name, color, dimension and preset, then select an item or block icon to help identify the location.
 
@@ -22,7 +35,10 @@ Use a chest for storage, a spawner for a farm or a different icon for each base.
 
 ![Waypoint creation with presets, an item icon and Incognito Mode](https://cdn.modrinth.com/data/cached_images/3966ce1c035a58599e05dd03eb6a783269c7bb61.png)
 
-## Icons and presets
+</details>
+
+<details>
+<summary><strong>Icons and the Preset Creator</strong></summary>
 
 Choose from four built-in presets: **Default**, **Default + Icon**, **Single Icon** and **Designed**. Pin favorites to keep them at the top of the preset list.
 
@@ -37,7 +53,10 @@ The **Preset Creator** lets you build your own layout with a live, zoomable prev
 
 Presets are shared across your servers, worlds and profiles. Individual waypoints can use different item icons without needing a separate preset for each one.
 
-## Keep crowded views readable
+</details>
+
+<details>
+<summary><strong>Waypoint Grouping</strong></summary>
 
 **Waypoint Grouping** combines overlapping distant waypoints into a compact marker instead of leaving a pile of labels on screen.
 
@@ -45,7 +64,10 @@ Groups use the Designed layout, show the nearest waypoint's name and include the
 
 Enable **Waypoint Grouping** in Advanced Settings and adjust **Grouping Distance**, which defaults to 250 blocks. Nearby waypoints remain separate, and grouping never deletes or merges your saved waypoint data.
 
-## Your locations, organized
+</details>
+
+<details>
+<summary><strong>Profiles and death waypoints</strong></summary>
 
 Waypoint profiles stay separate for each multiplayer server and singleplayer world.
 
@@ -61,7 +83,10 @@ Death waypoints are **disabled by default**. Enable them in **Advanced Settings*
 
 The dedicated death profile is created when needed. Turning the feature off stops new death waypoints from being created, but keeps existing locations and their profile.
 
-## Manage and share locations
+</details>
+
+<details>
+<summary><strong>Managing and sharing waypoints</strong></summary>
 
 Edit, delete or select multiple waypoints from one screen. Filter the list by dimension, including custom dimensions used by servers.
 
@@ -71,7 +96,10 @@ A **/tp** button is available when the client detects access to the relevant tel
 
 ![Waypoint manager with selection, dimension filters, import and export](https://cdn.modrinth.com/data/cached_images/b6f9de709eae6f350144bd33aa11df00c61e456f.png)
 
-## Colors and appearance
+</details>
+
+<details>
+<summary><strong>Colors and appearance</strong></summary>
 
 Choose colors and transparency with the visual color picker, reuse recent colors and remember a preferred default.
 
@@ -94,7 +122,10 @@ Settings include:
 
 ![Waypoint visibility settings and access to Advanced Settings](https://cdn.modrinth.com/data/cached_images/bb4ba45d8538bfcdeafd8899a190d40298340603.png)
 
-## Fast Waypoints
+</details>
+
+<details>
+<summary><strong>Fast Waypoints</strong></summary>
 
 Create a waypoint directly from a short line of text, without opening a menu:
 
@@ -110,38 +141,10 @@ Both shortcuts are unassigned by default and can be configured in Minecraft's **
 
 [Read the Fast Waypoints guide](https://slogerski.github.io/Waypoints-Plus/?lang=en#fast-waypoints)
 
-## Fight Alerts
+</details>
 
-Prepare a message once and send it with a keybind when your team needs your location or an update.
-
-Choose a **Discord webhook** or in-game **MSG** to up to 10 trusted recipients. MSG supports an adjustable delay between recipients.
-
-Trigger an alert with a single key, a key combination or repeated presses within a chosen time window. Enable or disable each alert separately, and optionally show a popup with the sending result.
-
-Message variables can include:
-
-- Your name, coordinates, dimension, server and health.
-- Players you attacked during the last minute.
-- Golden apples, enchanted golden apples, pearls and totems.
-- Armor durability.
-- A ready-to-copy Fast Waypoint.
-
-For example:
-
-```text
-$PLAYER needs help at $X $Y $Z $DIMENSION on $SERVER
-HP: $HP
-Opponents: $OPPONENT_COUNT
-$OPPONENTS
-```
-
-Discord messages support multiple lines. In-game MSG converts line breaks to spaces and shortens messages to fit Minecraft's command limit. Server permissions and messaging rules still apply.
-
-**Keep your Discord webhook URL private.**
-
-[Read the Fight Alerts guide](https://slogerski.github.io/Waypoints-Plus/?lang=en#fight-alerts)
-
-## Incognito Mode
+<details>
+<summary><strong>Incognito Mode</strong></summary>
 
 Hide coordinate fields in the waypoint creation and editing screens with **Incognito Mode**. Each field displays `****` instead of its value, and your choice is remembered between sessions.
 
@@ -149,7 +152,12 @@ This does not change the saved coordinates or automatically hide information in 
 
 Before streaming or sharing screenshots, remember that names, landmarks and waypoint directions can still reveal a location.
 
-## Default controls
+</details>
+
+## Reference
+
+<details>
+<summary><strong>Default controls</strong></summary>
 
 | Action | Default key |
 |---|---|
@@ -162,19 +170,61 @@ Before streaming or sharing screenshots, remember that names, landmarks and wayp
 | Copy Current Position | Unassigned |
 | Toggle Waypoint Visibility | Unassigned |
 
-Change these in Minecraft's **Controls** menu. Fight Alert triggers are configured separately for each alert.
+Change these in Minecraft's **Controls** menu.
 
 **Toggle Waypoint Visibility** hides all waypoint markers and beams until you press the key again or leave the world. Only the key assignment is saved.
 
-## Installation
+</details>
 
-Install [Fabric Loader](https://fabricmc.net/) and [Fabric API](https://modrinth.com/mod/fabric-api), then place the Waypoints Plus JAR for your Minecraft version in your `mods` folder.
+<details>
+<summary><strong>Performance benchmarks: 1.1.1 on Minecraft 26.3</strong></summary>
 
-Check the **Versions** tab for available builds and their requirements. Use the file marked for your Minecraft version.
+These tests used **Waypoints Plus 1.1.1 on Minecraft 26.3**, running through Ogulniega Launcher without Sodium or other optimization mods.
 
-Waypoints Plus runs on the client and does not need to be installed on the server.
+### Results
 
-## Local data
+| Configuration | FPS |
+|---|---:|
+| 0 waypoints (baseline) | 480-538 |
+| 10 waypoints (grouping off) | 480-504 |
+| 100 waypoints (grouping off) | 398-410 |
+| 1,000 waypoints (grouping off) | 120-128 |
+| 1,000 waypoints in 1 group | 520-535 |
+| 1,000 waypoints in 6 groups | 475-483 |
+
+Waypoint Grouping reduces the number of markers drawn by combining overlapping waypoints into visual groups.
+
+### Test environment
+
+| Component | Specification |
+|---|---|
+| Minecraft | 26.3 |
+| Fabric Loader | 0.20.1 |
+| Launcher | Ogulniega Launcher |
+| Installed mods | Waypoints Plus, Fabric API |
+| Optimization mods | Disabled |
+| CPU | Intel Core i5-1135G7 |
+| GPU | Intel Iris Xe Graphics |
+| Java | 25.0.1 |
+| Resolution | 1920 × 991 |
+| Render distance | 2 chunks |
+| Simulation distance | 5 chunks |
+| GUI scale | 2 |
+| VSync | Off |
+| Maximum framerate | Unlimited |
+| Test world | Void world with one dirt block |
+
+### Notes
+
+- Grouping was disabled for the ungrouped tests.
+- The void world was used to minimize world-rendering overhead.
+- These are preliminary observed FPS ranges, not averages from repeated benchmark runs.
+- Actual performance depends on hardware, waypoint distribution, camera position and rendering settings.
+
+</details>
+
+<details>
+<summary><strong>Local data and backups</strong></summary>
 
 Settings, profiles, presets and waypoint files are stored locally in:
 
@@ -185,6 +235,8 @@ config/waypointsplus/
 Waypoint data uses readable JSON files, with separate files for each server or world. Back up this folder to keep your saved locations and configuration.
 
 After editing waypoint files outside the game, use **Reload Waypoints From File** to load your changes.
+
+</details>
 
 ---
 

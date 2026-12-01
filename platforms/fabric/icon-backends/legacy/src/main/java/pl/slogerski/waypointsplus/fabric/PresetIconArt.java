@@ -1,0 +1,36 @@
+package pl.slogerski.waypointsplus.fabric;
+
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.registry.Registry;
+
+final class PresetIconArt {
+    private final ItemStack item;
+    private final Identifier texture;
+    private final int size;
+
+    PresetIconArt(String id) {
+        PresetIcons.Entry icon = PresetIcons.find(id);
+        texture = findTexture(icon);
+        if (texture != null) {
+            item = ItemStack.EMPTY;
+            size = icon.size();
+        } else {
+            id = WaypointPreset.displayItem(id);
+            item = new ItemStack(Registry.ITEM.get(Identifier.tryParse(id)));
+            size = 0;
+        }
+    }
+
+    static Identifier findTexture(PresetIcons.Entry icon) {
+        if (icon == null) return null;
+        Identifier id = Identifier.tryParse(icon.texture());
+        return MinecraftClient.getInstance().getResourceManager().getResource(id).isPresent() ? id : null;
+    }
+
+    void draw(DrawContext context, int x, int y) {
+        if (texture == null) context.drawItem(item, x, y);
+        else PresetTextures.draw(context, texture, x, y, 0, 0, 16, 16, size, size, size, size);
+    }
+}

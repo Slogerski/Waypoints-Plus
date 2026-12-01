@@ -6,10 +6,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.player.Player;
 import pl.slogerski.waypointsplus.core.WaypointNames;
 
 public final class WaypointsPlusClient implements ClientModInitializer {
@@ -39,13 +37,7 @@ public final class WaypointsPlusClient implements ClientModInitializer {
         config.load();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> clientStarted = true);
         WaypointPresetStore.initialize();
-        FightAlertManager.load();
         WaypointHudRenderer.register();
-        FightAlertNotifications.register();
-        AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-            if (world.isClientSide() && entity instanceof Player target) FightAlertManager.recordOpponent(target);
-            return net.minecraft.world.InteractionResult.PASS;
-        });
         createWaypointKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.waypointsplus.create", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, CATEGORY));
         manageWaypointsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -67,8 +59,7 @@ public final class WaypointsPlusClient implements ClientModInitializer {
                 config.readLanguageAtStartup(System.nanoTime());
             }
             WaypointHudRenderer.clearIfIdle();
-            FightAlertManager.tick(client);
-            config.retryPendingWrites();
+            config.retryPendingWrites(client.player != null && client.level != null);
             if (client.player != null) {
                 var position = client.player.blockPosition();
                 lastPlayerX = position.getX();

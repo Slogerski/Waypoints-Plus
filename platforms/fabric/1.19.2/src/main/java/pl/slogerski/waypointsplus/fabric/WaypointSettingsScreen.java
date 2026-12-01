@@ -10,7 +10,6 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.text.Text;
 
 final class WaypointSettingsScreen extends Screen {
-    private static final int FIELD_ACCENT = 0xFFC43D9D;
     private final Screen parent;
     private final int requestedProfileIndex;
     private final Session session;
@@ -302,23 +301,6 @@ final class WaypointSettingsScreen extends Screen {
         topDonateSession = null;
         topDonate = RemoteTopDonate.EMPTY;
         topDonateOpened = false;
-    }
-
-    static void fieldBox(DrawContext context, int x, int y, int width, int height) {
-        roundedFill(context, x, y, x + width, y + height, 0xA0000000);
-        context.fill(x + 2, y, x + width - 2, y + 1, FIELD_ACCENT);
-        context.fill(x + 2, y + height - 1, x + width - 2, y + height, FIELD_ACCENT);
-        context.fill(x, y + 2, x + 1, y + height - 2, FIELD_ACCENT);
-        context.fill(x + width - 1, y + 2, x + width, y + height - 2, FIELD_ACCENT);
-        context.fill(x + 1, y + 1, x + 2, y + 2, FIELD_ACCENT);
-        context.fill(x + width - 2, y + 1, x + width - 1, y + 2, FIELD_ACCENT);
-        context.fill(x + 1, y + height - 2, x + 2, y + height - 1, FIELD_ACCENT);
-        context.fill(x + width - 2, y + height - 2, x + width - 1, y + height - 1, FIELD_ACCENT);
-    }
-
-    private static void roundedFill(DrawContext context, int left, int top, int right, int bottom, int color) {
-        context.fill(left + 2, top, right - 2, bottom, color);
-        context.fill(left, top + 2, right, bottom - 2, color);
     }
 
     @Override public void renderBackground(MatrixStack matrices) {

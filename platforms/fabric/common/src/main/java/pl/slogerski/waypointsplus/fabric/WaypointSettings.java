@@ -11,6 +11,7 @@ final class WaypointSettings {
     boolean showCoordinates = false;
     boolean hideFormCoordinates = false;
     boolean defaultPresetFavorite = false;
+    String defaultWaypointPreset = "default";
     boolean showDistance = true;
     boolean metersOnly = false;
     boolean laserEnabled = false;
@@ -53,6 +54,9 @@ final class WaypointSettings {
 
     void sanitize() {
         if (schemaVersion <= 0) schemaVersion = 1;
+        if (defaultWaypointPreset == null || !defaultWaypointPreset.matches("default|[0-9a-fA-F-]{36}")) {
+            defaultWaypointPreset = "default";
+        }
         scale = Math.max(0.25f, Math.min(4.0f, scale));
         markerTintPercent = Math.max(0, Math.min(100, markerTintPercent));
         if (smartDistance < 1 || smartDistance > 100000) smartDistance = 250;

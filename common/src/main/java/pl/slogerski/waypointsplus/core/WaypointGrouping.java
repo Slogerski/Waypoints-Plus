@@ -9,6 +9,8 @@ public final class WaypointGrouping {
     private static final float GROUP_RADIUS = 96;
     private int columns, rows, count, nodeCount, largeHead, stamp;
     private double minimumDistanceSquared;
+    private long memberCount;
+    private boolean anyIcon, dirty;
     private int[] cellHeads = new int[0];
     private int[] groups = new int[0], sizes = new int[0], icons = new int[0];
     private int[] members = new int[0];
@@ -46,6 +48,13 @@ public final class WaypointGrouping {
             retainedDense = new boolean[size];
         }
         count = 0;
+        memberCount = 0;
+        anyIcon = false;
+        dirty = false;
+    }
+
+    public static boolean canGroup(long members, boolean hasIcon) {
+        return members >= 3 && hasIcon;
     }
 
     public boolean visibleBounds(float l, float t, float r, float b) {
@@ -62,6 +71,9 @@ public final class WaypointGrouping {
         if (!visibleBounds(l, t, r, b) || !Double.isFinite(distanceSquared)
                 || distanceSquared <= minimumDistanceSquared || memberCount < 1 || count >= groups.length) return -1;
         int id = count++;
+        this.memberCount += memberCount;
+        anyIcon |= icon;
+        dirty = true;
         left[id] = l - 1; top[id] = t - 1; right[id] = r + 1; bottom[id] = b + 1;
         centerX[id] = l * 0.5f + r * 0.5f; centerY[id] = t * 0.5f + b * 0.5f;
         distances[id] = distanceSquared; hasIcon[id] = icon;
@@ -75,9 +87,21 @@ public final class WaypointGrouping {
         if (id < 0 || id >= count || !Float.isFinite(l) || !Float.isFinite(t)
                 || !Float.isFinite(r) || !Float.isFinite(b) || r < l || b < t) return;
         memberLeft[id] = l; memberTop[id] = t; memberRight[id] = r; memberBottom[id] = b;
+        dirty = true;
     }
 
     public void finish() {
+        if (!dirty) return;
+        dirty = false;
+        if (!canGroup(memberCount, anyIcon)) {
+            for (int id = 0; id < count; id++) {
+                groups[id] = id;
+                sizes[id] = members[id];
+                icons[id] = hasIcon[id] ? id : -1;
+                dense[id] = retainedDense[id];
+            }
+            return;
+        }
         Arrays.fill(groups, 0, count, -1);
         Arrays.fill(sizes, 0, count, 0);
         Arrays.fill(directCount, 0, count, 0);
@@ -244,7 +268,7 @@ public final class WaypointGrouping {
     }
 
     public boolean collapsed(int id) {
-        return id >= 0 && id < count && sizes[groups[id]] >= 3 && icons[groups[id]] >= 0;
+        return id >= 0 && id < count && canGroup(sizes[groups[id]], icons[groups[id]] >= 0);
     }
 
     public boolean representative(int id) { return representativeIndex(id) == id; }
@@ -257,13 +281,18 @@ public final class WaypointGrouping {
         if (!Float.isFinite(l) || !Float.isFinite(t) || !Float.isFinite(r) || !Float.isFinite(b) || r <= l || b <= t) return;
         int anchor = groups[id];
         if (!dense[anchor]) return;
-        left[id] = Math.min(left[id], Math.max(l, centerX[anchor] - GROUP_RADIUS));
-        top[id] = Math.min(top[id], Math.max(t, centerY[anchor] - GROUP_RADIUS));
-        right[id] = Math.max(right[id], Math.min(r, centerX[anchor] + GROUP_RADIUS));
-        bottom[id] = Math.max(bottom[id], Math.min(b, centerY[anchor] + GROUP_RADIUS));
+        l = Math.max(l, centerX[anchor] - GROUP_RADIUS);
+        t = Math.max(t, centerY[anchor] - GROUP_RADIUS);
+        r = Math.min(r, centerX[anchor] + GROUP_RADIUS);
+        b = Math.min(b, centerY[anchor] + GROUP_RADIUS);
+        if (l < left[id]) { left[id] = l; dirty = true; }
+        if (t < top[id]) { top[id] = t; dirty = true; }
+        if (r > right[id]) { right[id] = r; dirty = true; }
+        if (b > bottom[id]) { bottom[id] = b; dirty = true; }
     }
 
     public void clear() {
+        memberCount = 0; anyIcon = dirty = false;
         columns = rows = count = nodeCount = stamp = 0;
         cellHeads = groups = sizes = icons = members = directSeeds = directCount = order = sorted = queue = depth = firstNode = nodeLength = seen = new int[0];
         largeNext = largePrevious = nodeOwners = nodeCells = nodeNext = nodePrevious = new int[0];

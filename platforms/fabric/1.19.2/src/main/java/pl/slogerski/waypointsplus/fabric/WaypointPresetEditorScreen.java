@@ -6,6 +6,7 @@ import net.minecraft.client.gui.widget.ClickableWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 import java.io.IOException;
@@ -18,7 +19,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-final class WaypointPresetEditorScreen extends AlertScreen {
+final class WaypointPresetEditorScreen extends ScaledScreen {
     private static final int PROPERTY_HEIGHT = 754;
     private static final float MIN_ZOOM = 0.5f;
     private final Screen parent;
@@ -28,10 +29,12 @@ final class WaypointPresetEditorScreen extends AlertScreen {
     private final List<PropertyLabel> labels = new ArrayList<>();
     private final List<InputOutline> outlines = new ArrayList<>();
     private final List<Supplier<Boolean>> validation = new ArrayList<>();
+    private final PresetScaleFields<TextFieldWidget> scaleFields = new PresetScaleFields<>(TextFieldWidget::getText, TextFieldWidget::setText);
     private final List<ClickableWidget> fixed = new ArrayList<>();
     private ButtonWidget saveButton;
     private int propertyLeft, propertyTop, propertyBottom;
     private int panelLeft, panelTop, panelRight, panelBottom;
+    private int footerScaleX;
     private int canvasLeft, canvasTop, canvasRight, canvasBottom;
     private double propertyScroll;
     private float zoom = 3;
@@ -40,6 +43,7 @@ final class WaypointPresetEditorScreen extends AlertScreen {
     private float previewCenterX, previewCenterY;
     private int selectedPart;
     private int draggedPart = -1;
+    private PresetResize resizing;
     private int selectedEdge = -1;
     private boolean panning, draggingScrollbar;
     private String notice = "";
@@ -52,7 +56,9 @@ final class WaypointPresetEditorScreen extends AlertScreen {
 
     @Override protected void init() {
         configureScale();
+        resizing = null;
         properties.clear(); labels.clear(); outlines.clear(); validation.clear(); fixed.clear();
+        scaleFields.clear();
         int panelWidth = Math.min(620, width - 12), panelHeight = Math.min(380, height - 12);
         panelLeft = (width - panelWidth) / 2;
         panelTop = (height - panelHeight) / 2;
@@ -86,21 +92,43 @@ final class WaypointPresetEditorScreen extends AlertScreen {
         name.setDrawsBackground(false);
         name.setMaxLength(64);
         name.setText(draft.name);
+        name.setEditable(!WaypointPreset.builtIn(draft.id));
         name.setChangedListener(value -> { draft.name = value; updateSave(); });
         fixed.add(addDrawableChild(name));
         fixed.add(addDrawableChild(ButtonWidget.builder(Text.literal(UiText.get("Import", "Import")), button -> importPreset())
                 .dimensions(panelRight - 124, panelTop + 20, 54, 20).build()));
         fixed.add(addDrawableChild(ButtonWidget.builder(Text.literal(UiText.get("Export", "Export")), button -> exportPreset())
                 .dimensions(panelRight - 64, panelTop + 20, 54, 20).build()));
-        saveButton = addDrawableChild(ButtonWidget.builder(Text.literal(UiText.get("Save", "Zapisz")), button -> save())
-                .dimensions(width / 2 - 84, panelBottom - 24, 80, 20).build());
-        fixed.add(saveButton);
-        fixed.add(addDrawableChild(ButtonWidget.builder(Text.literal(UiText.get("Exit", "Wyjdź")), button -> close())
-                .dimensions(width / 2 + 4, panelBottom - 24, 80, 20).build()));
+        buildFooter();
         buildProperties();
         setPropertyScroll(propertyScroll);
         updateSave();
-        setInitialFocus(name);
+        if (!WaypointPreset.builtIn(draft.id)) setInitialFocus(name);
+    }
+
+    private void buildFooter() {
+        int footerY = panelBottom - 24;
+        String resetLabel = UiText.get("Reset Scale", "Resetuj skalę");
+        String restoreLabel = UiText.get("Restore Default", "Przywróć domyślny");
+        boolean builtIn = WaypointPreset.builtIn(draft.id);
+        var footer = PresetEditorFooter.layout(panelLeft, panelRight, textRenderer.getWidth(resetLabel),
+                builtIn ? textRenderer.getWidth(restoreLabel) : -1);
+        footerScaleX = footer.scaleX();
+        fixed.add(addDrawableChild(ButtonWidget.builder(Text.literal(resetLabel), button -> {
+            draft.setPartScale(selectedPart, 1);
+            scaleFields.sync(selectedPart, 1, null);
+            updateSave();
+        }).dimensions(footer.resetX(), footerY, footer.resetWidth(), 20).build()));
+        fixed.add(addDrawableChild(scaleField(footerScaleX, footerY + 6, PresetEditorFooter.SCALE_WIDTH, selectedPart)));
+        saveButton = addDrawableChild(ButtonWidget.builder(Text.literal(UiText.get("Save", "Zapisz")), button -> save())
+                .dimensions(footer.saveX(), footerY, footer.actionWidth(), 20).build());
+        fixed.add(saveButton);
+        fixed.add(addDrawableChild(ButtonWidget.builder(Text.literal(UiText.get("Exit", "Wyjdź")), button -> close())
+                .dimensions(footer.exitX(), footerY, footer.actionWidth(), 20).build()));
+        if (builtIn) {
+            fixed.add(addDrawableChild(ButtonWidget.builder(Text.literal(restoreLabel), button -> restoreBuiltIn())
+                    .dimensions(footer.restoreX(), footerY, footer.restoreWidth(), 20).build()));
+        }
     }
 
     private void buildProperties() {
@@ -125,13 +153,19 @@ final class WaypointPresetEditorScreen extends AlertScreen {
             selectedEdge = -1;
             clearAndInit();
         }).dimensions(propertyLeft + 23, 0, 116, 16).build(), 314);
-        property(ButtonWidget.builder(Text.literal((draft.pngIcon ? "" : "> ") + UiText.get("Item", "Przedmiot")), button -> {
+        boolean hasItem = draft.hasIconChoice();
+        property(new WaypointFormScreen.ItemIconButton(propertyLeft + 4, 0, hasItem ? draft.item : "minecraft:barrier",
+                () -> hasItem ? 0xFF97C89D : 0xFF666666, () -> {
             client.setScreen(new PresetItemScreen(this, id -> {
                 draft.item = id;
                 draft.icon = true;
                 draft.pngIcon = false;
             }));
-        }).dimensions(propertyLeft + 4, 0, 135, 18).build(), 336);
+        }), 336);
+        String iconType = draft.icon && draft.pngIcon ? "PNG" : hasItem
+                ? (PresetIcons.find(draft.item) != null ? UiText.get("Built-in icon", "Wbudowana ikona") : UiText.get("Item icon", "Ikona przedmiotu"))
+                : UiText.get("No icon", "Brak ikony");
+        labels.add(new PropertyLabel(iconType, 342, 0xFFCCCCCC, 29));
         ButtonWidget pngChoice = ButtonWidget.builder(Text.literal((draft.pngIcon ? "> " : "") + "PNG"), button -> {
             draft.pngIcon = true;
             draft.icon = true;
@@ -232,16 +266,35 @@ final class WaypointPresetEditorScreen extends AlertScreen {
 
     private void positionFields(int y, boolean icon) {
         int index = icon ? 4 : selectedPart;
-        WaypointPreset.TextPart part = preview.part(Math.min(3, index));
         numberField(propertyLeft + 4, y, 39, WaypointPresetLayout.position(draft, index, 0), WaypointPreset::position,
                 value -> WaypointPresetLayout.position(draft, index, 0, value));
         numberField(propertyLeft + 47, y, 39, WaypointPresetLayout.position(draft, index, 1), WaypointPreset::position,
                 value -> WaypointPresetLayout.position(draft, index, 1, value));
-        numberField(propertyLeft + 90, y, 49, index == 4 ? draft.iconScale : part.scale, WaypointPreset::scale,
-                value -> { if (index == 4) draft.iconScale = value; else part.scale = value; });
+        property(scaleField(propertyLeft + 90, 0, 49, index), y + 5);
+        outlines.add(new InputOutline(propertyLeft + 90, y, 49));
         labels.add(new PropertyLabel(draft.anchor(index, 0) == null ? "X" : "X*", y - 10, 0xFF999999, 4));
         labels.add(new PropertyLabel(draft.anchor(index, 1) == null ? "Y" : "Y*", y - 10, 0xFF999999, 47));
         labels.add(new PropertyLabel(UiText.get("Scale", "Skala"), y - 10, 0xFF999999, 90));
+    }
+
+    private TextFieldWidget scaleField(int x, int y, int width, int part) {
+        TextFieldWidget field = new TextFieldWidget(textRenderer, x + 4, y, width - 8, 10,
+                Text.literal(UiText.get("Scale", "Skala") + ": " + partName(part)));
+        field.setDrawsBackground(false);
+        field.setMaxLength(12);
+        field.setText(PresetScaleFields.format(draft.partScale(part)));
+        scaleFields.add(part, field);
+        validation.add(() -> Float.isFinite(PresetScaleFields.parse(field.getText())));
+        field.setChangedListener(text -> {
+            if (scaleFields.syncing()) return;
+            float value = PresetScaleFields.parse(text);
+            if (Float.isFinite(value)) {
+                draft.setPartScale(part, value);
+                scaleFields.sync(part, value, field);
+            }
+            updateSave();
+        });
+        return field;
     }
 
     private void numberField(int x, int y, int width, float initial, Predicate<Float> valid, Consumer<Float> apply) {
@@ -293,10 +346,23 @@ final class WaypointPresetEditorScreen extends AlertScreen {
         else notice = UiText.get("Could not save the preset.", "Nie udało się zapisać szablonu.");
     }
 
+    private void restoreBuiltIn() {
+        WaypointPreset restored = WaypointPreset.factoryPreset(draft.id);
+        restored.favorite = draft.favorite;
+        draft = restored;
+        selectedEdge = -1;
+        notice = UiText.get("Defaults restored. Save to apply.", "Przywrócono domyślne. Zapisz, aby zastosować.");
+        clearAndInit();
+    }
+
     private void importPreset() {
         try {
             WaypointPreset imported = WaypointPresetStore.importPreset(client.keyboard.getClipboard());
             imported.id = draft.id;
+            if (WaypointPreset.builtIn(draft.id)) {
+                imported.name = draft.name;
+                imported.favorite = draft.favorite;
+            }
             draft = imported;
             selectedEdge = -1;
             notice = UiText.get("Imported. Save to keep this preset.", "Zaimportowano. Zapisz, aby zachować szablon.");
@@ -382,12 +448,15 @@ final class WaypointPresetEditorScreen extends AlertScreen {
         context.drawTextWithShadow(textRenderer, UiText.get("Preset Name", "Nazwa szablonu"), panelLeft + 8, panelTop + 9, 0xFFE0E0E0);
         context.drawTextWithShadow(textRenderer, "Classic", panelLeft + 198, panelTop + 26, 0xFFAAAAAA);
         context.drawTextWithShadow(textRenderer, UiText.get("Preview", "Podgląd"), canvasLeft, canvasTop - 12, 0xFFE0E0E0);
+        String scaleHint = UiText.get("Shift: resize", "Shift: skaluj");
+        context.drawTextWithShadow(textRenderer, scaleHint, canvasRight - textRenderer.getWidth(scaleHint), canvasTop - 12, 0xFFAAAAAA);
         context.drawTextWithShadow(textRenderer, UiText.get("Properties", "Właściwości"), propertyLeft + 4, propertyTop - 12, 0xFFE0E0E0);
         context.fill(canvasLeft, canvasTop, canvasRight, canvasBottom, 0xA0121212);
         context.enableScissor(canvasLeft, canvasTop, canvasRight, canvasBottom);
         drawWorkspace(context);
         preview.draw(context, originX(), originY(), zoom, selectedPart);
-        drawAnchors(context, mouseX, mouseY);
+        if (resizeMode()) drawResizeHandle(context, mouseX, mouseY);
+        else drawAnchors(context, mouseX, mouseY);
         context.disableScissor();
         context.drawTextWithShadow(textRenderer, Math.round(zoom * 100) + "%", canvasLeft + 4, canvasBottom - 12, 0xFF999999);
         context.enableScissor(propertyLeft, propertyTop, panelRight - 10, propertyBottom);
@@ -403,8 +472,33 @@ final class WaypointPresetEditorScreen extends AlertScreen {
             context.fill(panelRight - 9, propertyTop, panelRight - 7, propertyBottom, 0x805A5A5A);
             context.fill(panelRight - 10, y, panelRight - 6, y + thumb, 0xFF969696);
         }
+        GuiPalette.input(context, footerScaleX, panelBottom - 24, PresetEditorFooter.SCALE_WIDTH, 20);
         for (ClickableWidget widget : fixed) widget.render(matrices, mouseX, mouseY, delta);
         if (!notice.isEmpty()) context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(notice, panelRight - panelLeft - 20), panelLeft + 8, panelBottom - 35, 0xFFCEB36F);
+    }
+
+    private boolean resizeMode() {
+        if (resizing != null) return true;
+        if (selectedEdge >= 0 || panning || draggedPart >= 0 || draggingScrollbar) return false;
+        long window = client.getWindow().getHandle();
+        return GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
+                || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
+    }
+
+    private PresetResize.Handle resizeHandle() {
+        if (!preview.enabled(selectedPart)) return null;
+        WaypointPresetPreview.Bounds bounds = preview.bounds(selectedPart);
+        return new PresetResize.Handle(Math.round(originX() + bounds.right() * zoom),
+                Math.round(originY() + bounds.bottom() * zoom));
+    }
+
+    private void drawResizeHandle(DrawContext context, int mouseX, int mouseY) {
+        PresetResize.Handle handle = resizeHandle();
+        if (handle == null) return;
+        int x = handle.x(), y = handle.y(), half = PresetResize.Handle.HALF;
+        boolean active = resizing != null || inCanvas(mouseX, mouseY) && handle.contains(mouseX, mouseY);
+        context.fill(x - half, y - half, x + half + 1, y + half + 1, 0xFF2A2521);
+        context.fill(x - half + 1, y - half + 1, x + half, y + half, active ? 0xFFFFE7AA : 0xFFCEB36F);
     }
 
     private void drawAnchors(DrawContext context, int mouseX, int mouseY) {
@@ -468,6 +562,7 @@ final class WaypointPresetEditorScreen extends AlertScreen {
     }
 
     @Override protected boolean clickContent(double x, double y, int button) {
+        if (resizing != null) return true;
         if (selectedEdge >= 0 && button == 1) {
             selectedEdge = -1;
             notice = "";
@@ -487,7 +582,16 @@ final class WaypointPresetEditorScreen extends AlertScreen {
             return true;
         }
         if (inCanvas(x, y) && button <= 2) {
-            int edge = button == 0 ? sourceEdge(x, y) : -1;
+            boolean resize = button == 0 && resizeMode();
+            if (resize) {
+                PresetResize.Handle handle = resizeHandle();
+                if (handle != null && handle.contains(x, y)) {
+                    resizing = new PresetResize(draft, preview.layout(), selectedPart, x, y, zoom);
+                    setFocused(null);
+                    return true;
+                }
+            }
+            int edge = button == 0 && !resize ? sourceEdge(x, y) : -1;
             if (edge >= 0) {
                 selectedEdge = edge;
                 notice = UiText.get("Click a green target edge. Right-click cancels.",
@@ -511,6 +615,14 @@ final class WaypointPresetEditorScreen extends AlertScreen {
     }
 
     @Override protected boolean dragContent(double x, double y, int button, double dx, double dy) {
+        if (resizing != null) {
+            if (button == 0) {
+                float previous = draft.partScale(selectedPart);
+                resizing.drag(x, y);
+                if (previous != draft.partScale(selectedPart)) scaleFields.sync(selectedPart, draft.partScale(selectedPart), null);
+            }
+            return true;
+        }
         if (draggingScrollbar && button == 0) { scrollPropertiesToMouse(y); return true; }
         if (panning) {
             panX += (float) dx;
@@ -529,6 +641,17 @@ final class WaypointPresetEditorScreen extends AlertScreen {
     }
 
     @Override public boolean mouseReleased(double x, double y, int button) {
+        if (resizing != null) {
+            if (button == 0) {
+                boolean changed = resizing.changed();
+                resizing = null;
+                if (changed) {
+                    clearAndInit();
+                    setFocused(null);
+                } else updateSave();
+            }
+            return true;
+        }
         boolean changed = draggedPart >= 0;
         draggedPart = -1;
         panning = false;
@@ -538,6 +661,7 @@ final class WaypointPresetEditorScreen extends AlertScreen {
     }
 
     @Override protected boolean scrollContent(double x, double y, double horizontal, double vertical) {
+        if (resizing != null) return true;
         if (inCanvas(x, y)) {
             float old = zoom;
             zoom = Math.max(MIN_ZOOM, Math.min(8, zoom * (float) Math.pow(1.15, vertical)));

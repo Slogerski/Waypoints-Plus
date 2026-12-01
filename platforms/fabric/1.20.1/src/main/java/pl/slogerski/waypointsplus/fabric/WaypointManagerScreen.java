@@ -201,9 +201,9 @@ final class WaypointManagerScreen extends Screen {
             return;
         }
         WaypointConfigStore.ImportResult result = WaypointsPlusClient.config().importWaypoints(scope, profileName, imported);
-        selection.message = result.stylesSaved()
+        selection.message = result.saved()
                 ? UiText.get("Imported ", "Zaimportowano ") + WaypointCountText.format(result.added())
-                : UiText.get("Could not save imported preset assignments", "Nie udało się zapisać przypisania szablonów");
+                : UiText.get("Could not save imported waypoints", "Nie udało się zapisać importowanych waypointów");
         client.setScreen(new WaypointManagerScreen(parent, page, selection));
     }
 

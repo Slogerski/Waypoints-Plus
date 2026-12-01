@@ -9,7 +9,7 @@ import net.minecraft.network.chat.Component;
 import java.nio.file.Path;
 import java.util.function.Consumer;
 
-final class PresetPngScreen extends AlertScreen {
+final class PresetPngScreen extends ScaledScreen {
     private final Screen parent;
     private final Consumer<Path> onSelection;
     private EditBox path;

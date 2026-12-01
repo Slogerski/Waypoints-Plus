@@ -4,20 +4,18 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
 
-final class WaypointPresetsScreen extends AlertScreen {
+final class WaypointPresetsScreen extends ScaledScreen {
     private final Screen parent;
     private final List<Row> rows = new ArrayList<>();
     private int left, top;
     private double scroll;
     private boolean draggingScrollbar;
     private String pendingDelete;
+    private String defaultPreset;
     private String notice = "";
     private Button backButton;
 
@@ -31,32 +29,31 @@ final class WaypointPresetsScreen extends AlertScreen {
         left = width / 2 - 172;
         top = Math.max(2, (height - 258) / 2);
         rows.clear();
+        defaultPreset = PresetPreferences.defaultId(WaypointsPlusClient.config().settings());
         for (WaypointPreset preset : WaypointPresetStore.list()) {
-            Button edit = addRenderableWidget(Button.builder(Component.literal(preset.name), button -> {
+            Button edit = addRenderableWidget(Button.builder(Component.literal(preset.displayName()), button -> {
                 pendingDelete = null;
                 minecraft.gui.setScreen(new WaypointPresetEditorScreen(this, preset));
             }).pos(left + 42, 0).size(230, 20).build());
-            edit.active = !WaypointPreset.builtIn(preset.id);
+            edit.active = WaypointPreset.editable(preset.id);
             Button favorite = addRenderableWidget(Button.builder(Component.literal(preset.favorite ? "★" : "☆"), button -> {
                 pendingDelete = null;
-                if ("default".equals(preset.id)) {
-                    WaypointSettings settings = WaypointsPlusClient.config().settings();
-                    settings.defaultPresetFavorite = !settings.defaultPresetFavorite;
-                    if (parent instanceof AdvancedSettingsScreen advanced) advanced.savePresetPreference();
-                    else WaypointsPlusClient.config().saveSettings();
-                } else if (!WaypointPresetStore.favorite(preset.id, !preset.favorite)) {
-                    notice = UiText.get("Could not save the preset.", "Nie udało się zapisać szablonu.");
-                }
-                rebuildWidgets();
+                minecraft.gui.setScreen(new PresetActionsScreen(preset, this::savePresetPreferences,
+                        () -> { }, () -> minecraft.gui.setScreen(this)));
             }).pos(left + 278, 0).size(20, 20).build());
             Button delete = addRenderableWidget(Button.builder(Component.literal("X"), button -> delete(preset.id))
                     .pos(left + 305, 0).size(22, 20).build());
             delete.active = !WaypointPreset.builtIn(preset.id);
-            rows.add(new Row(preset.id, new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(WaypointPreset.displayItem(preset.item)))), edit, favorite, delete));
+            rows.add(new Row(preset.id, new PresetIconArt(preset.item), edit, favorite, delete));
         }
         backButton = addRenderableWidget(Button.builder(Component.literal(UiText.get("Back", "Wróć")), button -> onClose())
                 .pos(left + 104, top + 224).size(136, 20).build());
         setScroll(scroll);
+    }
+
+    private void savePresetPreferences() {
+        if (parent instanceof AdvancedSettingsScreen advanced) advanced.savePresetPreference();
+        else WaypointsPlusClient.config().saveSettings();
     }
 
     private int viewportTop() { return top + 34; }
@@ -101,7 +98,12 @@ final class WaypointPresetsScreen extends AlertScreen {
         }
         for (Row row : rows) {
             if (!row.edit.visible) continue;
-            context.item(row.icon, left + 20, row.edit.getY() + 2);
+            if (defaultPreset.equals(row.id)) {
+                int y = row.edit.getY();
+                context.fill(left + 16, y, left + 17, y + 20, PresetPreferences.DEFAULT_MARKER);
+                context.fill(left + 17, y + 1, left + 18, y + 19, PresetPreferences.DEFAULT_MARKER);
+            }
+            row.icon.draw(context, left + 20, row.edit.getY() + 2);
             for (Button button : row.buttons()) button.extractRenderState(context, mouseX, mouseY, delta);
         }
         context.disableScissor();
@@ -166,9 +168,9 @@ final class WaypointPresetsScreen extends AlertScreen {
 
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
 
-    private record Row(String id, ItemStack icon, Button edit, Button favorite, Button delete,
+    private record Row(String id, PresetIconArt icon, Button edit, Button favorite, Button delete,
                        List<Button> buttons) {
-        Row(String id, ItemStack icon, Button edit, Button favorite, Button delete) {
+        Row(String id, PresetIconArt icon, Button edit, Button favorite, Button delete) {
             this(id, icon, edit, favorite, delete, List.of(edit, favorite, delete));
         }
     }

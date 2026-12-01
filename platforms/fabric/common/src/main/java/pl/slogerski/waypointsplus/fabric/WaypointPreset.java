@@ -5,6 +5,8 @@ import java.util.Base64;
 import java.util.UUID;
 
 final class WaypointPreset {
+    static final float MIN_SCALE = 0.25f;
+    static final float MAX_SCALE = 8;
     static final String DEFAULT_ICON_ID = "c57198e2-e806-4fb2-8778-437366612d97";
     static final String SINGLE_ICON_ID = "40ab3b83-174c-4ffa-a745-8c74b2373349";
     static final String DESIGNED_ID = "d56e6920-4908-4b42-a864-242110272a88";
@@ -34,6 +36,7 @@ final class WaypointPreset {
     float borderSize = 1;
     float padding = 5;
     boolean favorite = false;
+    transient boolean customized;
 
     static WaypointPreset classic() {
         WaypointPreset preset = new WaypointPreset();
@@ -60,15 +63,19 @@ final class WaypointPreset {
         WaypointPreset preset = new WaypointPreset();
         preset.id = SINGLE_ICON_ID;
         preset.name = "Single Icon";
-        preset.item = "minecraft:spawner";
+        preset.item = "waypointsplus:exclamation";
         preset.label.enabled = false;
-        preset.distance.x = 0;
+        preset.distance.x = 0.6671876f;
+        preset.distance.y = 16.005842f;
         preset.icon = true;
-        preset.iconX = -8.2404585f;
-        preset.iconY = -4.4762135f;
-        preset.corners = true;
+        preset.iconX = -7.128482f;
+        preset.iconY = -6.3678603f;
         preset.border = false;
-        preset.padding = 0.1f;
+        preset.labelLinked = false;
+        preset.coordinatesLinked = false;
+        preset.profileLinked = false;
+        preset.iconLinked = false;
+        preset.padding = 0;
         return preset;
     }
 
@@ -76,7 +83,7 @@ final class WaypointPreset {
         WaypointPreset preset = new WaypointPreset();
         preset.id = DESIGNED_ID;
         preset.name = "Designed";
-        preset.item = "minecraft:ender_eye";
+        preset.item = "waypointsplus:heart";
         preset.label = new TextPart(true, 0, 0, 1);
         preset.distance = new TextPart(true, -0.11119853f, 0.9129925f, 0.8f);
         preset.distance.vertical = new Anchor(5, 2, 3, -0.5536284f);
@@ -101,6 +108,29 @@ final class WaypointPreset {
         return "default".equals(id) || DEFAULT_ICON_ID.equals(id) || SINGLE_ICON_ID.equals(id) || DESIGNED_ID.equals(id);
     }
 
+    static boolean editable(String id) { return !"default".equals(id) && !DEFAULT_ICON_ID.equals(id); }
+
+    static String classicDisplayName() { return UiText.get("Fastest", "Najwydajniejszy"); }
+
+    String displayName() { return "default".equals(id) ? classicDisplayName() : name; }
+
+    static WaypointPreset factoryPreset(String id) {
+        return switch (id) {
+            case "default" -> {
+                WaypointPreset preset = classic();
+                preset.id = id;
+                preset.name = "Default";
+                yield preset;
+            }
+            case DEFAULT_ICON_ID -> defaultIcon();
+            case SINGLE_ICON_ID -> singleIcon();
+            case DESIGNED_ID -> designed();
+            default -> throw new IllegalArgumentException("Unknown built-in preset");
+        };
+    }
+
+    boolean classicIcon() { return DEFAULT_ICON_ID.equals(id) && !customized; }
+
     boolean valid() {
         if (id == null || !id.matches("default|[0-9a-fA-F-]{36}") || name == null || name.isBlank()
                 || name.length() > 64 || name.chars().anyMatch(Character::isISOControl)) return false;
@@ -113,7 +143,18 @@ final class WaypointPreset {
     }
 
     static String displayItem(String item) {
-        return WaypointPresetStore.itemExists(item) ? item : "minecraft:diamond";
+        return PresetIcons.find(item) == null && WaypointPresetStore.itemExists(item) ? item : "minecraft:diamond";
+    }
+
+    boolean hasIconChoice() {
+        return icon && !pngIcon && WaypointPresetStore.validItem(item);
+    }
+
+    float partScale(int index) { return index == 4 ? iconScale : part(index).scale; }
+
+    void setPartScale(int index, float value) {
+        if (index == 4) iconScale = value;
+        else part(index).scale = value;
     }
 
     boolean linked(int index) {
@@ -183,7 +224,7 @@ final class WaypointPreset {
     }
 
     static boolean scale(float value) {
-        return range(value, 0.25f, 8);
+        return range(value, MIN_SCALE, MAX_SCALE);
     }
 
     static boolean range(float value, float minimum, float maximum) {
