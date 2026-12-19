@@ -6,15 +6,36 @@ import net.minecraft.util.WorldSavePath;
 import java.util.Locale;
 
 final class ServerScope {
+    private static String lastAddress;
+    private static Object lastWorld;
+    private static String cachedKey;
+
     private ServerScope() { }
+
+    static void reset() {
+        lastAddress = cachedKey = null;
+        lastWorld = null;
+    }
 
     static String current() {
         MinecraftClient client = MinecraftClient.getInstance();
         var server = client.getCurrentServerEntry();
-        if (server != null) return "server:" + normalize(server.address);
-        if (client.getServer() != null) {
-            var folder = client.getServer().getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize().getFileName();
-            return "singleplayer:" + (folder == null ? client.getServer().getSaveProperties().getLevelName() : folder);
+        if (server != null) {
+            String address = server.address;
+            if (address != null && address.equals(lastAddress)) return cachedKey;
+            lastAddress = address;
+            lastWorld = null;
+            cachedKey = "server:" + normalize(address);
+            return cachedKey;
+        }
+        var world = client.getServer();
+        if (world != null) {
+            if (world == lastWorld) return cachedKey;
+            lastWorld = world;
+            lastAddress = null;
+            var folder = world.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize().getFileName();
+            cachedKey = "singleplayer:" + (folder == null ? world.getSaveProperties().getLevelName() : folder);
+            return cachedKey;
         }
         return "unknown";
     }

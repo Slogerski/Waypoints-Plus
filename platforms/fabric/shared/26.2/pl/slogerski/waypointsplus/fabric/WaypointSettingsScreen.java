@@ -7,11 +7,10 @@ import pl.slogerski.waypointsplus.fabric.remote.TopDonateEntry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-final class WaypointSettingsScreen extends Screen {
+final class WaypointSettingsScreen extends WaypointScreen {
     private final Screen parent;
     private final int requestedProfileIndex;
     private final Session session;
@@ -123,18 +122,11 @@ final class WaypointSettingsScreen extends Screen {
     }
 
     private void confirmRemoveProfile(String serverKey) {
-        minecraft.gui.setScreen(new ConfirmScreen(confirmed -> {
+        minecraft.gui.setScreen(WaypointScreen.confirm(confirmed -> {
             if (confirmed) WaypointsPlusClient.config().removeProfile(serverKey, profileName);
             minecraft.gui.setScreen(this);
         }, Component.literal(UiText.get("Remove Profile?", "Usunąć profil?")),
-                Component.literal(UiText.get("Its waypoints will also be deleted.", "Jego waypointy również zostaną usunięte."))) {
-            @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-                if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
-                        WaypointsPlusClient.config().settings().menuBackground)) {
-                    super.extractBackground(graphics, mouseX, mouseY, delta);
-                }
-            }
-        });
+                Component.literal(UiText.get("Its waypoints will also be deleted.", "Jego waypointy również zostaną usunięte."))));
     }
 
     private void addToggle(int x, int y, int width, String name, boolean value, Setter setter) {
@@ -196,18 +188,18 @@ final class WaypointSettingsScreen extends Screen {
         saveButton.active = session.dirty;
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
                 WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
+            super.drawBackground(graphics, mouseX, mouseY, delta);
         }
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         int bottom = virtualProfile ? top + 150 : top + 250;
         GuiPalette.panel(graphics, left, top, left + 300, bottom);
         if (hasTopDonatePanelSpace()) drawTopDonate(graphics);
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        super.drawScreen(graphics, mouseX, mouseY, delta);
         graphics.pose().pushMatrix();
         graphics.pose().translate(width / 2.0f, top + 7.0f);
         graphics.pose().scale(1.2f, 1.2f);

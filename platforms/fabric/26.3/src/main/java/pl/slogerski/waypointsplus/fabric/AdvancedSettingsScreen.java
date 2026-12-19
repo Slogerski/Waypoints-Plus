@@ -3,7 +3,6 @@ package pl.slogerski.waypointsplus.fabric;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Button;
@@ -13,7 +12,7 @@ import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.List;
 
-final class AdvancedSettingsScreen extends Screen {
+final class AdvancedSettingsScreen extends WaypointScreen {
     private static final int CONTENT_HEIGHT = 305;
     private static final int SCROLL_STEP = 18;
     private static final int SCROLL_TRACK = 0x805A5A5A;
@@ -172,8 +171,8 @@ final class AdvancedSettingsScreen extends Screen {
         int viewportTop = viewportTop();
         for (ScrollEntry entry : scrollWidgets) {
             entry.widget.setY(viewportTop + entry.contentY - (int)Math.round(scrollOffset));
-            entry.widget.visible = entry.widget.getY() + entry.widget.getHeight() > viewportTop
-                    && entry.widget.getY() < viewportBottom();
+            GuiAccess.setVisible(entry.widget, entry.widget.getY() + entry.widget.getHeight() > viewportTop
+                    && entry.widget.getY() < viewportBottom());
         }
     }
 
@@ -292,10 +291,10 @@ final class AdvancedSettingsScreen extends Screen {
                 : UiText.get("Saved", "Zapisano"));
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    @Override public void drawScreen(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
                 WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(context, mouseX, mouseY, delta);
+            super.drawBackground(context, mouseX, mouseY, delta);
         }
         GuiPalette.panel(context, left, top, left + 316, top + 256);
         int contentTop = viewportTop() - (int)Math.round(scrollOffset);
@@ -328,10 +327,10 @@ final class AdvancedSettingsScreen extends Screen {
         context.text(font, UiText.get("Meters Only", "Tylko metry"),
                 left + 12, contentTop + 286, 0xFFD9E2F0);
         for (ScrollEntry entry : scrollWidgets) {
-            if (entry.widget.visible) entry.widget.extractRenderState(context, mouseX, mouseY, delta);
+            if (GuiAccess.visible(entry.widget)) GuiAccess.draw(entry.widget, context, mouseX, mouseY, delta);
         }
         context.disableScissor();
-        for (AbstractWidget widget : fixedWidgets) widget.extractRenderState(context, mouseX, mouseY, delta);
+        for (AbstractWidget widget : fixedWidgets) GuiAccess.draw(widget, context, mouseX, mouseY, delta);
         WaypointSettingsScreen.drawLargeTitle(context, font, title, width / 2.0f, top + 7.0f);
         drawScrollbar(context, mouseX, mouseY);
     }
@@ -395,7 +394,7 @@ final class AdvancedSettingsScreen extends Screen {
             return true;
         }
         if (mouseY < viewportTop() || mouseY >= viewportBottom()) {
-            for (ScrollEntry entry : scrollWidgets) entry.widget.visible = false;
+            for (ScrollEntry entry : scrollWidgets) GuiAccess.setVisible(entry.widget, false);
             boolean handled = super.mouseClicked(event, doubled);
             setScroll(scrollOffset);
             return handled;
@@ -430,7 +429,7 @@ final class AdvancedSettingsScreen extends Screen {
         setScroll(position / travel * maxScroll());
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    @Override public void drawBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
     }
 
     @Override public void onClose() {

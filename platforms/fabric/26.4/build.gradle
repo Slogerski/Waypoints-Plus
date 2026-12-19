@@ -1,0 +1,15 @@
+plugins {
+    id "net.fabricmc.fabric-loom"
+}
+
+apply from: rootProject.file("gradle/fabric-official-platform.gradle")
+
+loom {
+    accessWidenerPath = file("src/main/resources/waypointsplus.accesswidener")
+}
+
+def previousSources = objects.sourceDirectorySet("shared-26.3", "Sources shared with Minecraft 26.3")
+previousSources.srcDir(rootProject.file("platforms/fabric/26.3/src/main/java"))
+sourceSets.main.java.source(previousSources)
+
+apply from: rootProject.file("gradle/fabric-waypoint-overlay-check.gradle")

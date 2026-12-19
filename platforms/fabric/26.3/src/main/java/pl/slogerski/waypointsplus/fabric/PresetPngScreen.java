@@ -55,6 +55,6 @@ final class PresetPngScreen extends ScaledScreen {
                 "Wklej ścieżkę do PNG o rozmiarze 16, 32 lub 64 px."), left + 14, top + 33, 0xFFB0B0B0);
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
+    @Override public void drawBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
 }

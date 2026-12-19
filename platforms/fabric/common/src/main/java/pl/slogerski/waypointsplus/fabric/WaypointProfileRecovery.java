@@ -28,12 +28,19 @@ final class WaypointProfileRecovery {
             JsonElement parsed = JsonParser.parseString(Files.readString(profilesFile));
             if (!parsed.isJsonObject()) return;
             JsonObject profiles = parsed.getAsJsonObject();
-            for (JsonElement value : profiles.entrySet().stream().map(Map.Entry::getValue).toList()) {
+            Set<String> assignedFiles = new HashSet<>();
+            boolean missing = false;
+            for (Map.Entry<String, JsonElement> entry : profiles.entrySet()) {
+                JsonElement value = entry.getValue();
                 if (!value.isJsonObject()) continue;
-                JsonElement schema = value.getAsJsonObject().get("schemaVersion");
+                JsonObject profile = value.getAsJsonObject();
+                JsonElement schema = profile.get("schemaVersion");
                 if (schema != null && schema.getAsInt() > 1) return;
+                String file = stringValue(profile.get("file"));
+                if (isUsable(file, waypointDirectory)) assignedFiles.add(file);
+                else missing = true;
             }
-            Set<String> assignedFiles = assignedFiles(profiles, waypointDirectory);
+            if (!missing) return;
             Map<String, Candidate> candidates = findCandidates(waypointDirectory, assignedFiles);
             boolean changed = false;
 
@@ -41,7 +48,7 @@ final class WaypointProfileRecovery {
                 if (!entry.getValue().isJsonObject()) continue;
                 JsonObject profile = entry.getValue().getAsJsonObject();
                 String current = stringValue(profile.get("file"));
-                if (isUsable(current, waypointDirectory)) continue;
+                if (assignedFiles.contains(current)) continue;
 
                 Candidate candidate = candidates.get(entry.getKey());
                 if (candidate != null) {
@@ -52,17 +59,6 @@ final class WaypointProfileRecovery {
             if (changed) writeAtomically(profilesFile, profiles.toString());
         } catch (IOException | RuntimeException ignored) {
         }
-    }
-
-    private static Set<String> assignedFiles(JsonObject profiles, Path directory) {
-        Set<String> assigned = new HashSet<>();
-        for (Map.Entry<String, JsonElement> entry : profiles.entrySet()) {
-            JsonElement value = entry.getValue();
-            if (!value.isJsonObject()) continue;
-            String file = stringValue(value.getAsJsonObject().get("file"));
-            if (isUsable(file, directory)) assigned.add(file);
-        }
-        return assigned;
     }
 
     private static Map<String, Candidate> findCandidates(Path directory, Set<String> assigned) throws IOException {

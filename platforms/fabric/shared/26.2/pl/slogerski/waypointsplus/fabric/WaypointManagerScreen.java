@@ -12,8 +12,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-final class WaypointManagerScreen extends Screen {
+final class WaypointManagerScreen extends WaypointScreen {
     private static final int PAGE_SIZE = 6;
+    private final WaypointPresetPreview[] rowIcons = new WaypointPresetPreview[PAGE_SIZE];
+    private final int[] rowIconX = new int[PAGE_SIZE];
     private final Screen parent;
     private final int requestedPage;
     private final Selection selection;
@@ -31,6 +33,7 @@ final class WaypointManagerScreen extends Screen {
     }
 
     @Override protected void init() {
+        clearRowIcons();
         String scope = ServerScope.current();
         WaypointConfigStore store = WaypointsPlusClient.config();
         store.refreshLanguage();
@@ -76,7 +79,14 @@ final class WaypointManagerScreen extends Screen {
             int rowY = y + (i - from) * 25;
             addRenderableWidget(Button.builder(Component.empty(),
                     b -> toggle(waypoint)).pos(left, rowY).size(20, 20).build());
-            if (WaypointTeleport.available(minecraft, waypoint)) {
+            boolean canTeleport = WaypointTeleport.available(minecraft, waypoint);
+            WaypointPreset preset = WaypointPresetStore.find(waypoint.presetId());
+            if (preset != null && preset.icon) {
+                if (!preset.pngIcon && !waypoint.iconId().isEmpty()) preset.item = waypoint.iconId();
+                rowIcons[i - from] = new WaypointPresetPreview(preset, font);
+                rowIconX[i - from] = left + (canTeleport ? 239 : 278) - 20;
+            }
+            if (canTeleport) {
                 addRenderableWidget(Button.builder(Component.literal("/tp"),
                         b -> teleportWaypoint(waypoint))
                         .pos(left + 239, rowY).size(33, 20).build());
@@ -231,8 +241,8 @@ final class WaypointManagerScreen extends Screen {
         minecraft.gui.setScreen(new WaypointManagerScreen(parent, page, selection));
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+    @Override public void drawScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        super.drawScreen(graphics, mouseX, mouseY, delta);
         graphics.centeredText(font, title, width / 2, 8, 0xFFFFFFFF);
         graphics.centeredText(font, Component.literal(UiText.get("Profile: ", "Profil: ") + profileName), width / 2, 31, 0xFFD946EF);
         int left = width / 2 - 180;
@@ -264,7 +274,10 @@ final class WaypointManagerScreen extends Screen {
             String line = WaypointsPlusClient.config().settings().showCoordinates
                     ? w.name() + "  [" + w.x() + ", " + w.y() + ", " + w.z() + "]"
                     : w.name();
-            graphics.text(font, line,
+            WaypointPresetPreview icon = rowIcons[i - from];
+            int iconX = rowIconX[i - from];
+            if (icon != null) icon.drawIcon(graphics, iconX, 75 + (i - from) * 25);
+            graphics.text(font, icon == null ? line : font.plainSubstrByWidth(line, iconX - left - 26 - 4),
                     left + 26, 79 + (i - from) * 25, parseColor(w.colorArgb()), true);
         }
     }
@@ -274,14 +287,26 @@ final class WaypointManagerScreen extends Screen {
         catch (RuntimeException ignored) { return 0xFFFFFFFF; }
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
                 WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
+            super.drawBackground(graphics, mouseX, mouseY, delta);
         }
     }
 
     @Override public void onClose() { Minecraft.getInstance().gui.setScreen(parent); }
+
+    private void clearRowIcons() {
+        for (int i = 0; i < rowIcons.length; i++) {
+            if (rowIcons[i] != null) rowIcons[i].close();
+            rowIcons[i] = null;
+        }
+    }
+
+    @Override public void removed() {
+        clearRowIcons();
+        super.removed();
+    }
 
     private static final class Selection {
         final Set<java.util.UUID> ids = new HashSet<>();

@@ -8,6 +8,7 @@ import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.util.FormattedCharSequence;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import pl.slogerski.waypointsplus.core.WaypointIconStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +31,8 @@ public final class WaypointOverlayCheck {
         Matrix4f matrix = labelMatrix(3, 7);
         Matrix4f expected = new Matrix4f(matrix);
         TextRenderable[] parts = new TextRenderable[11];
-        SubmitRenderPhases.SEE_THROUGH_NAME_TAGS.submit(storage.order(1), new WaypointOverlayRenderer.PanelSubmit(matrix, parts));
+        SubmitRenderPhases.SEE_THROUGH_NAME_TAGS.submit(storage.order(WaypointIconStack.PANEL_ORDER),
+                new WaypointOverlayRenderer.PanelSubmit(matrix, parts));
         matrix.identity();
         List<SubmitNode> submits = new ArrayList<>();
         storage.seeThrough().sortInto((submit, ordered) -> submits.add(submit));
@@ -44,31 +46,40 @@ public final class WaypointOverlayCheck {
         SubmitNodeStorage storage = new SubmitNodeStorage();
         storage.setUseImprovedTransparency(improvedTransparency);
         List<WaypointOverlayRenderer.Submit> panels = new ArrayList<>();
-        List<WaypointOverlayRenderer.Submit> icons = new ArrayList<>();
+        List<List<WaypointOverlayRenderer.Submit>> icons = List.of(
+                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
         List<WaypointOverlayRenderer.Submit> texts = new ArrayList<>();
         for (int waypoint = 0; waypoint < 20; waypoint++) {
             Matrix4f matrix = labelMatrix(frame, waypoint);
             panels.add(new WaypointOverlayRenderer.PanelSubmit(matrix, new TextRenderable[11]));
-            icons.add(geometry(matrix));
+            for (int rank = 0; rank <= waypoint % 4; rank++) {
+                float offset = WaypointIconStack.offset(rank, 1);
+                icons.get(rank).add(geometry(new Matrix4f(matrix).translate(offset, -offset, 0)));
+            }
             texts.add(text(matrix, 1, -40, -3));
             texts.add(text(matrix, 0.8f, -12, 16));
             texts.add(text(matrix, 0.6f, -67, 40));
         }
         List<WaypointOverlayRenderer.Submit> expected = new ArrayList<>(panels);
-        expected.addAll(icons);
         expected.addAll(texts);
-        submit(storage, 1, panels);
-        submit(storage, 2, icons);
-        submit(storage, 3, texts);
+        for (int rank = icons.size() - 1; rank >= 0; rank--) expected.addAll(icons.get(rank));
+        submit(storage, WaypointIconStack.PANEL_ORDER, panels);
+        submit(storage, WaypointIconStack.TEXT_ORDER, texts);
+        for (int rank = icons.size() - 1; rank >= 0; rank--) {
+            submit(storage, WaypointIconStack.drawOrder(rank), icons.get(rank));
+        }
         require(!storage.seeThrough().isEmpty(), "Waypoints must use the see-through phase");
         for (var collection : storage.getSubmitsPerOrder().values()) {
             require(collection.alwaysOnTopGizmos.isEmpty(), "Waypoints must not request a depth-clearing phase");
         }
         List<SubmitNode> actual = new ArrayList<>();
-        storage.seeThrough().sortInto((submit, ordered) -> actual.add(submit));
+        storage.seeThrough().sortInto((submit, ordered) -> {
+            require(ordered, "The overlay phase must not re-batch geometry by texture");
+            actual.add(submit);
+        });
         require(actual.size() == expected.size(), "All label parts must be retained");
         for (int i = 0; i < expected.size(); i++) {
-            require(actual.get(i) == expected.get(i), "Panel, icon, and text order must be preserved");
+            require(actual.get(i) == expected.get(i), "Panels, text, and icon ranks must retain their paint order");
         }
         require(storage.seeThrough().isEmpty(), "Submitted geometry must be released after sorting");
     }

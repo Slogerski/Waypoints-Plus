@@ -13,6 +13,7 @@ import java.util.Set;
 
 final class WaypointManagerScreen extends Screen {
     private static final int PAGE_SIZE = 6;
+    private final WaypointPresetPreview[] rowIcons = new WaypointPresetPreview[PAGE_SIZE];
     private final Screen parent;
     private final int requestedPage;
     private final Selection selection;
@@ -30,6 +31,7 @@ final class WaypointManagerScreen extends Screen {
     }
 
     @Override protected void init() {
+        clearRowIcons();
         String scope = ServerScope.current();
         WaypointConfigStore store = WaypointsPlusClient.config();
         store.refreshLanguage();
@@ -48,6 +50,14 @@ final class WaypointManagerScreen extends Screen {
         selection.ids.retainAll(new java.util.HashSet<>(entries.stream().map(Waypoint::id).toList()));
         int pages = Math.max(1, (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         page = Math.max(0, Math.min(requestedPage, pages - 1));
+        int first = page * PAGE_SIZE;
+        for (int i = first; i < Math.min(entries.size(), first + PAGE_SIZE); i++) {
+            Waypoint waypoint = entries.get(i);
+            WaypointPreset preset = WaypointPresetStore.find(waypoint.presetId());
+            if (preset == null || !preset.icon) continue;
+            if (!preset.pngIcon && !waypoint.iconId().isEmpty()) preset.item = waypoint.iconId();
+            rowIcons[i - first] = new WaypointPresetPreview(preset, textRenderer);
+        }
         int left = width / 2 - 181;
 
         addDrawableChild(ButtonWidget.builder(Text.literal(UiText.get("↓ Import", "↓ Importuj")), b -> importClipboard(scope))
@@ -273,7 +283,11 @@ final class WaypointManagerScreen extends Screen {
             String line = WaypointsPlusClient.config().settings().showCoordinates
                     ? w.name() + "  [" + w.x() + ", " + w.y() + ", " + w.z() + "]"
                     : w.name();
-            context.drawTextWithShadow(textRenderer, line, left + 27, y, parseColor(w.colorArgb()));
+            WaypointPresetPreview icon = rowIcons[i - from];
+            int iconX = left + (WaypointTeleport.available(client, w) ? 218 : 257);
+            if (icon != null) icon.drawIcon(context, iconX, y - 4);
+            context.drawTextWithShadow(textRenderer, icon == null ? line : textRenderer.trimToWidth(line, iconX - left - 27 - 4),
+                    left + 27, y, parseColor(w.colorArgb()));
         }
     }
 
@@ -285,6 +299,18 @@ final class WaypointManagerScreen extends Screen {
     @Override public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) { }
 
     @Override public void close() { client.setScreen(parent); }
+
+    private void clearRowIcons() {
+        for (int i = 0; i < rowIcons.length; i++) {
+            if (rowIcons[i] != null) rowIcons[i].close();
+            rowIcons[i] = null;
+        }
+    }
+
+    @Override public void removed() {
+        clearRowIcons();
+        super.removed();
+    }
 
     private static final class Selection {
         final Set<java.util.UUID> ids = new HashSet<>();

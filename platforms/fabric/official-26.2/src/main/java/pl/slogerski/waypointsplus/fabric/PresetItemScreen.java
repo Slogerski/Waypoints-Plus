@@ -129,8 +129,8 @@ final class PresetItemScreen extends ScaledScreen {
                 .limit(ROW_COUNT).toList();
         for (int i = 0; i < rows.size(); i++) {
             Button row = rows.get(i);
-            row.visible = i < filtered.size();
-            if (row.visible) row.setMessage(Component.literal(font.plainSubstrByWidth(filtered.get(i).name, 194)));
+            GuiAccess.setVisible(row, i < filtered.size());
+            if (GuiAccess.visible(row)) row.setMessage(Component.literal(font.plainSubstrByWidth(filtered.get(i).name, 194)));
         }
         updateIconButtons();
     }
@@ -191,7 +191,7 @@ final class PresetItemScreen extends ScaledScreen {
         WaypointSettingsScreen.drawLargeTitle(context, font, title, width / 2f, top + 7);
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
+    @Override public void drawBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
 
     private record Choice(String id, String name, ItemStack item) { }

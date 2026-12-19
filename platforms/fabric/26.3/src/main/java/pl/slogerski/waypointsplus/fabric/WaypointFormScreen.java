@@ -1,15 +1,12 @@
 package pl.slogerski.waypointsplus.fabric;
 
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import com.mojang.blaze3d.platform.NativeImage;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -22,7 +19,7 @@ import java.util.function.IntSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-abstract class WaypointFormScreen extends Screen {
+abstract class WaypointFormScreen extends WaypointScreen {
     private static final Pattern COORDINATE = Pattern.compile("-?\\d+(?:\\.\\d+)?");
     private static final Identifier PASTE_ICON = Identifier.fromNamespaceAndPath("waypointsplus", "textures/gui/clipboard.png");
     private static final Identifier PRIVACY_ICON = Identifier.fromNamespaceAndPath("waypointsplus", "textures/gui/incognito.png");
@@ -38,7 +35,7 @@ abstract class WaypointFormScreen extends Screen {
     protected String selectedDimension;
     private EditBox name, xField, yField, zField;
     private int panelLeft, panelTop, panelWidth, coordinateWidth, yFieldLeft, zFieldLeft;
-    private DynamicTexture privacyTexture;
+    private boolean privacyTextureLoaded;
     private int privacyTextureWidth, privacyTextureHeight;
     private boolean presetsVisible;
     private WaypointPresetList presetList;
@@ -158,7 +155,6 @@ abstract class WaypointFormScreen extends Screen {
     private void loadPrivacyTexture() {
         releasePrivacyTexture();
         NativeImage image = null;
-        DynamicTexture texture = null;
         try (InputStream stream = minecraft.getResourceManager().open(PRIVACY_ICON)) {
             image = NativeImage.read(stream);
             privacyTextureWidth = image.getWidth();
@@ -168,20 +164,20 @@ abstract class WaypointFormScreen extends Screen {
                     image.setPixel(x, y, (image.getPixel(x, y) & 0xFF000000) | 0x00FFFFFF);
                 }
             }
-            texture = new DynamicTexture(() -> "waypointsplus/incognito-icon", image);
-            minecraft.getTextureManager().register(PRIVACY_TEXTURE, texture);
-            privacyTexture = texture;
+            NativeImage decoded = image;
+            image = null;
+            PresetTexture.register(minecraft, PRIVACY_TEXTURE, "waypointsplus/incognito-icon", decoded);
+            privacyTextureLoaded = true;
         } catch (IOException | RuntimeException exception) {
-            if (texture != null) texture.close();
-            else if (image != null) image.close();
+            if (image != null) image.close();
             LoggerFactory.getLogger("waypointsplus").warn("Cannot load incognito icon", exception);
         }
     }
 
     private void releasePrivacyTexture() {
-        if (privacyTexture == null) return;
+        if (!privacyTextureLoaded) return;
         minecraft.getTextureManager().release(PRIVACY_TEXTURE);
-        privacyTexture = null;
+        privacyTextureLoaded = false;
     }
 
     @Override public void removed() {
@@ -249,13 +245,13 @@ abstract class WaypointFormScreen extends Screen {
 
     protected abstract void persist(String name, int x, int y, int z, String color, String dimension);
 
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    @Override public void drawBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    @Override public void drawScreen(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
                 WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(context, mouseX, mouseY, delta);
+            super.drawBackground(context, mouseX, mouseY, delta);
         }
         GuiPalette.panel(
                 context, panelLeft, panelTop, panelLeft + panelWidth, panelTop + 196, borderColor());
@@ -263,7 +259,7 @@ abstract class WaypointFormScreen extends Screen {
         drawField(context, panelLeft + 10, panelTop + 88, coordinateWidth, 20);
         drawField(context, yFieldLeft, panelTop + 88, coordinateWidth, 20);
         drawField(context, zFieldLeft, panelTop + 88, coordinateWidth, 20);
-        super.extractRenderState(context, mouseX, mouseY, delta);
+        super.drawScreen(context, mouseX, mouseY, delta);
         context.centeredText(font, title, panelLeft + panelWidth / 2, panelTop + 14, borderColor());
         context.text(font, UiText.get("Name", "Nazwa"), nameLeft, panelTop + 34, 0xFFD9E2F0);
         context.text(font, "X", panelLeft + 10, panelTop + 76, 0xFFD9E2F0);
@@ -294,7 +290,7 @@ abstract class WaypointFormScreen extends Screen {
         catch (RuntimeException ignored) { return 0xFF00F5FF; }
     }
 
-    private abstract static class IconButton extends AbstractWidget {
+    private abstract static class IconButton extends WaypointWidget {
         IconButton(int x, int y, int width, int height, Component label) { super(x, y, width, height, label); }
         public abstract void onPress();
         @Override public void onClick(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) { onPress(); }
@@ -323,7 +319,7 @@ abstract class WaypointFormScreen extends Screen {
             select.run();
         }
 
-        @Override protected void extractWidgetRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        @Override protected void drawWidget(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
             GuiPalette.input(context, getX(), getY(), 20, 20, border.getAsInt());
             if (isHovered() || isFocused()) context.fill(getX() + 1, getY() + 1, getX() + 19, getY() + 19, 0x30FFFFFF);
             if (item != null) item.draw(context, getX() + 2, getY() + 2);
@@ -344,8 +340,8 @@ abstract class WaypointFormScreen extends Screen {
             pasteCoordinates();
         }
 
-        @Override protected void extractWidgetRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-            context.blit(RenderPipelines.GUI_TEXTURED, PASTE_ICON, getX(), getY(),
+        @Override protected void drawWidget(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+            GuiAccess.blit(context, PASTE_ICON, getX(), getY(),
                     0.0f, 0.0f, ICON_SIZE, ICON_SIZE, CLIPBOARD_TEXTURE_SIZE, CLIPBOARD_TEXTURE_SIZE, CLIPBOARD_TEXTURE_SIZE, CLIPBOARD_TEXTURE_SIZE);
         }
 
@@ -374,14 +370,14 @@ abstract class WaypointFormScreen extends Screen {
             updateLabel();
         }
 
-        @Override protected void extractWidgetRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        @Override protected void drawWidget(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
             int color = coordinatesHidden() ? 0xFFE0E0E0 : 0xFF888888;
             if (isHovered() || isFocused()) color = coordinatesHidden() ? 0xFFFFFFFF : 0xFFAAAAAA;
-            if (privacyTexture == null) {
+            if (!privacyTextureLoaded) {
                 context.centeredText(font, "?", getX() + ICON_SIZE / 2, getY() + 5, color);
                 return;
             }
-            context.blit(RenderPipelines.GUI_TEXTURED, PRIVACY_TEXTURE, getX(), getY(),
+            GuiAccess.blit(context, PRIVACY_TEXTURE, getX(), getY(),
                     0.0f, 0.0f, ICON_SIZE, ICON_SIZE, privacyTextureWidth, privacyTextureHeight,
                     privacyTextureWidth, privacyTextureHeight, color);
         }
@@ -391,16 +387,16 @@ abstract class WaypointFormScreen extends Screen {
         }
     }
 
-    private final class CoordinateField extends EditBox {
+    private final class CoordinateField extends WaypointEditBox {
         private CoordinateField(int x, int y, int width, String label) {
             super(font, x, y, width, 10, Component.literal(label));
         }
 
-        @Override public void extractWidgetRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        @Override public void drawWidget(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
             if (coordinatesHidden()) {
                 context.text(font, "****", getX(), getY(), 0xFFE0E0E0);
             } else {
-                super.extractWidgetRenderState(context, mouseX, mouseY, delta);
+                super.drawWidget(context, mouseX, mouseY, delta);
             }
         }
 

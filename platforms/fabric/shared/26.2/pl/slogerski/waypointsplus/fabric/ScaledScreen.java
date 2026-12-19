@@ -1,12 +1,11 @@
 package pl.slogerski.waypointsplus.fabric;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
 
-abstract class ScaledScreen extends Screen {
+abstract class ScaledScreen extends WaypointScreen {
     private float renderScale = 1;
 
     ScaledScreen(Component title) {
@@ -23,25 +22,26 @@ abstract class ScaledScreen extends Screen {
         height = (int) (minecraft.getWindow().getGuiScaledHeight() / renderScale);
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
                 WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
+            super.drawBackground(graphics, mouseX, mouseY, delta);
         }
     }
 
-    @Override public final void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public final void drawScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         graphics.pose().pushMatrix();
         graphics.pose().scale(renderScale, renderScale);
         try {
-            extractContent(graphics, (int) (mouseX / renderScale), (int) (mouseY / renderScale), delta);
+            int x = (int) (mouseX / renderScale), y = (int) (mouseY / renderScale);
+            GuiAccess.withMouse(graphics, x, y, () -> extractContent(graphics, x, y, delta));
         } finally {
             graphics.pose().popMatrix();
         }
     }
 
     protected void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        super.drawScreen(graphics, mouseX, mouseY, delta);
     }
 
     @Override public final boolean mouseClicked(MouseButtonEvent event, boolean doubled) {

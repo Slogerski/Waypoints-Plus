@@ -10,7 +10,7 @@ final class WaypointPreset {
     static final String DEFAULT_ICON_ID = "c57198e2-e806-4fb2-8778-437366612d97";
     static final String SINGLE_ICON_ID = "40ab3b83-174c-4ffa-a745-8c74b2373349";
     static final String DESIGNED_ID = "d56e6920-4908-4b42-a864-242110272a88";
-    String id = UUID.randomUUID().toString();
+    String id;
     String name = "";
     String item = "minecraft:grass_block";
     String png = "";
@@ -37,6 +37,52 @@ final class WaypointPreset {
     float padding = 5;
     boolean favorite = false;
     transient boolean customized;
+
+    WaypointPreset() {
+        id = UUID.randomUUID().toString();
+    }
+
+    WaypointPreset(WaypointPreset source) {
+        id = source.id;
+        name = source.name;
+        item = source.item;
+        png = source.png;
+        label = copy(source.label);
+        distance = copy(source.distance);
+        coordinates = copy(source.coordinates);
+        profile = copy(source.profile);
+        icon = source.icon;
+        pngIcon = source.pngIcon;
+        iconX = source.iconX;
+        iconY = source.iconY;
+        iconScale = source.iconScale;
+        iconHorizontal = copy(source.iconHorizontal);
+        iconVertical = copy(source.iconVertical);
+        corners = source.corners;
+        border = source.border;
+        background = source.background;
+        labelLinked = source.labelLinked;
+        distanceLinked = source.distanceLinked;
+        coordinatesLinked = source.coordinatesLinked;
+        profileLinked = source.profileLinked;
+        iconLinked = source.iconLinked;
+        borderSize = source.borderSize;
+        padding = source.padding;
+        favorite = source.favorite;
+        customized = source.customized;
+    }
+
+    private static Anchor copy(Anchor anchor) {
+        return anchor == null ? null : new Anchor(anchor.target, anchor.edge, anchor.ownEdge, anchor.offset);
+    }
+
+    private static TextPart copy(TextPart part) {
+        if (part == null) return null;
+        TextPart result = new TextPart(part.enabled, part.x, part.y, part.scale);
+        result.horizontal = copy(part.horizontal);
+        result.vertical = copy(part.vertical);
+        return result;
+    }
 
     static WaypointPreset classic() {
         WaypointPreset preset = new WaypointPreset();

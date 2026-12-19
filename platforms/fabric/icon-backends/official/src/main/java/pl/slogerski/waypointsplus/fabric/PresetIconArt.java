@@ -2,7 +2,6 @@ package pl.slogerski.waypointsplus.fabric;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -33,6 +32,6 @@ final class PresetIconArt {
 
     void draw(GuiGraphicsExtractor context, int x, int y) {
         if (texture == null) context.item(item, x, y);
-        else context.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0f, 0f, 16, 16, size, size, size, size);
+        else GuiAccess.blit(context, texture, x, y, 0f, 0f, 16, 16, size, size, size, size);
     }
 }

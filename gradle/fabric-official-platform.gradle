@@ -15,7 +15,8 @@ def fabricLoaderVersion = platformSpec.fabricLoader as String
 def codeFamilies = [
     "26.1.2": "official-26.1",
     "26.2": "official-26.2",
-    "26.3": "official-26.2"
+    "26.3": "official-26.2",
+    "26.4": "official-26.2"
 ]
 if (!codeFamilies.containsKey(platformSpec.id)) {
     throw new GradleException("No explicit code family for ${platformSpec.id}")
@@ -40,6 +41,9 @@ sourceSets {
         java.srcDir(rootProject.file("platforms/fabric/icon-backends/official/src/main/java"))
         resources.srcDir(rootProject.file("platforms/fabric/common/src/main/resources"))
         java.srcDir(rootProject.file("platforms/fabric/${codeFamilies[platformSpec.id]}/src/main/java"))
+        if (platformSpec.id != "26.4") {
+            java.srcDir(rootProject.file("platforms/fabric/official-legacy/src/main/java"))
+        }
         java.srcDir(rootProject.file("platforms/fabric/remote-texture/official/src/main/java"))
     }
 }
@@ -77,3 +81,5 @@ processResources {
         )
     }
 }
+
+apply from: rootProject.file("gradle/fabric-render-plan-check.gradle")

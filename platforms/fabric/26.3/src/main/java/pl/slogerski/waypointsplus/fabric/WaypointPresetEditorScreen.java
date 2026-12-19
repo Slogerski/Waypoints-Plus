@@ -329,8 +329,8 @@ final class WaypointPresetEditorScreen extends ScaledScreen {
         propertyScroll = Math.max(0, Math.min(maxPropertyScroll(), value));
         for (PropertyWidget entry : properties) {
             entry.widget.setY(propertyTop + entry.y - (int) Math.round(propertyScroll));
-            entry.widget.visible = entry.widget.getY() >= propertyTop && entry.widget.getBottom() <= propertyBottom;
-            if (!entry.widget.visible && getFocused() == entry.widget) setFocused(null);
+            GuiAccess.setVisible(entry.widget, entry.widget.getY() >= propertyTop && entry.widget.getBottom() <= propertyBottom);
+            if (!GuiAccess.visible(entry.widget) && getFocused() == entry.widget) setFocused(null);
         }
     }
 
@@ -465,7 +465,7 @@ final class WaypointPresetEditorScreen extends ScaledScreen {
         int contentTop = propertyTop - (int) Math.round(propertyScroll);
         for (InputOutline outline : outlines) GuiPalette.input(context, outline.x, contentTop + outline.y, outline.width, 18);
         for (PropertyLabel label : labels) context.text(font, label.text, propertyLeft + label.x, contentTop + label.y, label.color);
-        for (PropertyWidget entry : properties) if (entry.widget.visible) entry.widget.extractRenderState(context, mouseX, mouseY, delta);
+        for (PropertyWidget entry : properties) if (GuiAccess.visible(entry.widget)) GuiAccess.draw(entry.widget, context, mouseX, mouseY, delta);
         context.disableScissor();
         if (maxPropertyScroll() > 0) {
             int track = propertyBottom - propertyTop;
@@ -475,7 +475,7 @@ final class WaypointPresetEditorScreen extends ScaledScreen {
             context.fill(panelRight - 10, y, panelRight - 6, y + thumb, 0xFF969696);
         }
         GuiPalette.input(context, footerScaleX, panelBottom - 24, PresetEditorFooter.SCALE_WIDTH, 20);
-        for (AbstractWidget widget : fixed) widget.extractRenderState(context, mouseX, mouseY, delta);
+        for (AbstractWidget widget : fixed) GuiAccess.draw(widget, context, mouseX, mouseY, delta);
         if (!notice.isEmpty()) context.text(font, font.plainSubstrByWidth(notice, panelRight - panelLeft - 20), panelLeft + 8, panelBottom - 35, 0xFFCEB36F);
     }
 
@@ -689,7 +689,7 @@ final class WaypointPresetEditorScreen extends ScaledScreen {
         super.removed();
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
+    @Override public void drawBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
     private record PropertyWidget(AbstractWidget widget, int y) { }
     private record InputOutline(int x, int y, int width) { }

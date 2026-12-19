@@ -5,13 +5,12 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
 import java.util.function.Consumer;
 
-final class WaypointPresetList extends AbstractWidget {
+final class WaypointPresetList extends WaypointWidget {
     private static final int ROW_HEIGHT = 26;
     private final Font font;
     private final Consumer<WaypointPreset> onStar;
@@ -60,7 +59,7 @@ final class WaypointPresetList extends AbstractWidget {
         return Math.max(0, presets.size() * ROW_HEIGHT - (listBottom() - listTop()));
     }
 
-    @Override protected void extractWidgetRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    @Override protected void drawWidget(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         GuiPalette.panel(context, getX(), getY(), getRight(), getBottom());
         context.centeredText(font, getMessage(), getX() + width / 2, getY() + 11, 0xFFE0E0E0);
         context.enableScissor(getX() + 5, listTop(), getRight() - 5, listBottom());

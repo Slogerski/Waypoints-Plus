@@ -74,6 +74,6 @@ final class ImportPresetScreen extends ScaledScreen {
                 width / 2, top + 245, 0xFFFF657A);
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
+    @Override public void drawBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
 }

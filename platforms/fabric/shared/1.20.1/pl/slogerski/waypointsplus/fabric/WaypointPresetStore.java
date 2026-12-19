@@ -149,9 +149,7 @@ final class WaypointPresetStore {
     }
 
     static WaypointPreset copy(WaypointPreset preset) {
-        WaypointPreset result = GSON.fromJson(GSON.toJson(preset), WaypointPreset.class);
-        result.customized = preset.customized;
-        return result;
+        return new WaypointPreset(preset);
     }
 
     static String exportPreset(WaypointPreset preset) {

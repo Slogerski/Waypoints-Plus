@@ -16,7 +16,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
-final class ColorPickerScreen extends Screen {
+final class ColorPickerScreen extends WaypointScreen {
     private static final Pattern CUSTOM_DIMENSION = Pattern.compile("[a-z0-9_./-]+");
     private final Screen parent;
     private final Consumer<String> onApply;
@@ -195,14 +195,14 @@ final class ColorPickerScreen extends Screen {
         if (colorInput != null) colorInput.setValue("#" + value());
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
                 WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
+            super.drawBackground(graphics, mouseX, mouseY, delta);
         }
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         int left = pickerLeft();
         if (onWaypointSettings != null) {
             int panelLeft = left + 190;
@@ -210,7 +210,7 @@ final class ColorPickerScreen extends Screen {
             GuiPalette.input(graphics, panelLeft + 10, 68, 190, 24);
             if ("custom".equals(dimensionMode)) GuiPalette.input(graphics, left, 242, 300, 24);
         }
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        super.drawScreen(graphics, mouseX, mouseY, delta);
         graphics.centeredText(font, title, width / 2, 16, 0xFFFFFFFF);
         int colorStep = pl.slogerski.waypointsplus.core.UiRenderBudget.isResizeActive(this) ? 8 : 4;
         int sliderStep = colorStep / 2;
@@ -288,7 +288,7 @@ final class ColorPickerScreen extends Screen {
         setDimensionLabel(customButton, "Custom", "Własny", "custom");
         if (dimensionInput != null) {
             dimensionInput.setEditable("custom".equals(dimensionMode));
-            dimensionInput.visible = "custom".equals(dimensionMode);
+            GuiAccess.setVisible(dimensionInput, "custom".equals(dimensionMode));
         }
     }
 

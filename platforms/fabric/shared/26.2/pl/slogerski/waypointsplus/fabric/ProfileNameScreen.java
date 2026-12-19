@@ -7,7 +7,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-final class ProfileNameScreen extends Screen {
+final class ProfileNameScreen extends WaypointScreen {
     private final Screen exitScreen;
     private final Screen settingsParent;
     private final String originalName;
@@ -57,17 +57,17 @@ final class ProfileNameScreen extends Screen {
         }
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
                 WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
+            super.drawBackground(graphics, mouseX, mouseY, delta);
         }
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         GuiPalette.panel(graphics, left, top, left + 280, top + 122);
         GuiPalette.input(graphics, left + 10, top + 43, 260, 24);
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        super.drawScreen(graphics, mouseX, mouseY, delta);
         graphics.pose().pushMatrix();
         graphics.pose().translate(width / 2.0f, top + 12.0f);
         graphics.pose().scale(1.2f, 1.2f);

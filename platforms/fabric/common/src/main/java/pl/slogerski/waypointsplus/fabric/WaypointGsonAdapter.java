@@ -38,7 +38,7 @@ final class WaypointGsonAdapter extends TypeAdapter<Waypoint> {
             return null;
         }
 
-        UUID id = UUID.randomUUID();
+        UUID id = null;
         String name = "Waypoint";
         String serverKey = null;
         String profile = "Default";
@@ -69,7 +69,7 @@ final class WaypointGsonAdapter extends TypeAdapter<Waypoint> {
             }
         }
         in.endObject();
-        return new Waypoint(id, name, serverKey, profile, dimension, x, y, z, colorArgb, presetId, iconId);
+        return new Waypoint(id == null ? UUID.randomUUID() : id, name, serverKey, profile, dimension, x, y, z, colorArgb, presetId, iconId);
     }
 
     private static String readOptionalId(JsonReader in) throws IOException {

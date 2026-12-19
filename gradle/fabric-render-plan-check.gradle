@@ -1,0 +1,19 @@
+sourceSets {
+    renderPlanCheck {
+        java.setSrcDirs([rootProject.file("platforms/fabric/common/src/renderCheck/java")])
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    }
+}
+
+tasks.register("verifyRenderPlan", JavaExec) {
+    group = "verification"
+    description = "Checks waypoint grouping, camera projection and hidden label work without a running game."
+    dependsOn(tasks.named("renderPlanCheckClasses"))
+    classpath = sourceSets.renderPlanCheck.runtimeClasspath
+    mainClass = "pl.slogerski.waypointsplus.fabric.RenderPlanCheck"
+}
+
+tasks.named("check") {
+    dependsOn(tasks.named("verifyRenderPlan"))
+}

@@ -6,7 +6,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import com.mojang.blaze3d.Blaze3D;
 
@@ -21,7 +20,7 @@ import pl.slogerski.waypointsplus.fabric.remote.RemoteLinks;
 
 import java.util.Optional;
 
-final class AboutScreen extends Screen {
+final class AboutScreen extends WaypointScreen {
     private final Screen parent;
     private int left, top;
     private RemoteContentSession<RemoteLinks> linksSession;
@@ -142,16 +141,16 @@ final class AboutScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(
+    public void drawBackground(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(
                 this, width, height, WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
+            super.drawBackground(graphics, mouseX, mouseY, delta);
         }
     }
 
     @Override
-    public void extractRenderState(
+    public void drawScreen(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         GuiPalette.panel(graphics, left, top, left + 300, top + 238);
         int avatarX = left + 11, avatarY = top + 35;
@@ -159,7 +158,7 @@ final class AboutScreen extends Screen {
             GuiPalette.input(graphics, avatarX, avatarY, 70, 94);
         }
         renderAd(graphics);
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        super.drawScreen(graphics, mouseX, mouseY, delta);
         graphics.pose().pushMatrix();
         graphics.pose().translate(width / 2.0f, top + 12.0f);
         graphics.pose().scale(1.2f, 1.2f);
@@ -230,9 +229,7 @@ final class AboutScreen extends Screen {
         } else {
             drawW = Math.max(1, Math.round((float) texture.width() * h / texture.height()));
         }
-        graphics.blit(
-                RenderPipelines.GUI_TEXTURED,
-                texture.identifier(),
+        GuiAccess.blit(graphics, texture.identifier(),
                 x + (w - drawW) / 2,
                 y + (h - drawH) / 2,
                 0,

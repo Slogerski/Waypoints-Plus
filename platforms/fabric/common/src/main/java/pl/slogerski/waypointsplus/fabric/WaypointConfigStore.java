@@ -10,6 +10,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import pl.slogerski.waypointsplus.core.Waypoint;
 
 import java.io.IOException;
+import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -36,6 +37,7 @@ final class WaypointConfigStore {
             .registerTypeAdapter(Waypoint.class, new WaypointGsonAdapter())
             .setPrettyPrinting()
             .create();
+    private static final WaypointFile WAYPOINTS = new WaypointFile(GSON);
     private static final Type WAYPOINT_LIST = new TypeToken<List<Waypoint>>() { }.getType();
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final char[] FILE_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789".toCharArray();
@@ -47,7 +49,8 @@ final class WaypointConfigStore {
     private final Path presetsFile = directory.resolve("presets.json");
     private final Path recentIconsFile = directory.resolve("recent-icons.json");
     private List<String> recentIconIds;
-    private final Map<Path, PendingWaypoints> pendingWaypoints = new LinkedHashMap<>();
+    private final WaypointSaveQueue saves = new WaypointSaveQueue(WaypointConfigStore::writeServerWaypoints);
+    private final Map<Path, String> savedJson = new LinkedHashMap<>();
     private List<Waypoint> waypoints = new ArrayList<>();
     private List<Waypoint> legacyWaypoints = new ArrayList<>();
     private Map<String, ServerProfiles> profiles = new LinkedHashMap<>();
@@ -70,7 +73,11 @@ final class WaypointConfigStore {
     private long lastPersistenceRetry;
 
     List<Waypoint> waypoints() {
-        ensureServerLoaded(ServerScope.current());
+        return waypoints(ServerScope.current());
+    }
+
+    List<Waypoint> waypoints(String serverKey) {
+        ensureServerLoaded(serverKey);
         return waypoints;
     }
 
@@ -169,7 +176,7 @@ final class WaypointConfigStore {
         if (!settingsWritable) return;
         languageSavePending = true;
         try {
-            JsonObject saved = JsonParser.parseString(Files.readString(settingsFile)).getAsJsonObject();
+            JsonObject saved = JsonParser.parseString(readJson(settingsFile)).getAsJsonObject();
             requireSupportedSchema(saved);
             saved.addProperty("language", settings.language);
             languageSavePending = !write(settingsFile, GSON.toJson(saved));
@@ -221,13 +228,16 @@ final class WaypointConfigStore {
     void selectProfile(String serverKey, int index) {
         if (!profilesWritable) return;
         ServerProfiles state = profileState(serverKey);
-        state.activeIndex = Math.max(0, Math.min(index, state.names.size() - 1));
+        int selected = Math.max(0, Math.min(index, state.names.size() - 1));
+        if (selected == state.activeIndex) return;
+        state.activeIndex = selected;
         saveProfiles();
     }
 
     void shiftProfile(String serverKey, int delta) {
         if (!profilesWritable) return;
         ServerProfiles state = profileState(serverKey);
+        if (state.names.size() < 2) return;
         state.activeIndex = Math.floorMod(state.activeIndex + delta, state.names.size());
         saveProfiles();
     }
@@ -262,7 +272,7 @@ final class WaypointConfigStore {
             }
         }
         saveProfiles();
-        saveWaypoints();
+        saveWaypointsNow();
     }
 
     void removeProfile(String serverKey, String name) {
@@ -275,9 +285,10 @@ final class WaypointConfigStore {
         state.names.remove(index);
         if (state.activeIndex > index) state.activeIndex--;
         else if (state.activeIndex == index) state.activeIndex = Math.max(0, index - 1);
+        normalizeProfile(state);
         waypoints.removeIf(waypoint -> name.equals(waypoint.profile()));
         saveProfiles();
-        saveWaypoints();
+        saveWaypointsNow();
     }
 
     private void claimLegacy(String key) {
@@ -285,7 +296,7 @@ final class WaypointConfigStore {
         if (legacyWaypoints.stream().noneMatch(waypoint -> isUnscoped(waypoint) || key.equals(waypoint.serverKey()))) return;
         ensureServerLoaded(key);
         if (!waypointWritable || !profilesWritable || !metadataWritable
-                || pendingWaypoints.containsKey(loadedWaypointFile)) return;
+                || saves.latest(loadedWaypointFile) != null) return;
         boolean scoped = false;
         for (int i = 0; i < legacyWaypoints.size(); i++) {
             Waypoint waypoint = legacyWaypoints.get(i);
@@ -309,7 +320,7 @@ final class WaypointConfigStore {
             }
             if (!state.names.contains(waypoint.profile())) state.names.add(waypoint.profile());
         }
-        if (changed && !saveWaypoints()) return;
+        if (changed && !saveWaypointsNow()) return;
         if (!saveProfiles()) return;
         legacyWaypoints.removeIf(waypoint -> key.equals(waypoint.serverKey()));
         saveMetadata();
@@ -324,6 +335,7 @@ final class WaypointConfigStore {
         if (!waypointWritable) return false;
         for (int i = 0; i < waypoints.size(); i++) {
             if (waypoints.get(i).id().equals(updated.id())) {
+                if (waypoints.get(i).equals(updated)) return true;
                 waypoints.set(i, updated);
                 saveWaypoints();
                 return true;
@@ -365,7 +377,7 @@ final class WaypointConfigStore {
                     entry.dimension(), entry.x(), entry.y(), entry.z(), entry.colorArgb(), preset.preset(), preset.item()));
             added++;
         }
-        return new ImportResult(added, added == 0 || saveWaypoints());
+        return new ImportResult(added, added == 0 || saveWaypointsNow());
     }
 
     record ImportResult(int added, boolean saved) { }
@@ -389,6 +401,7 @@ final class WaypointConfigStore {
 
     void load() {
         if (!flushPendingData()) return;
+        savedJson.clear();
         String reloadServer = loadedServerKey;
         loadedServerKey = null;
         loadedWaypointFile = null;
@@ -421,11 +434,11 @@ final class WaypointConfigStore {
                 oldWaypoints = new ArrayList<>();
                 metadataWritable = false;
             }
+            normalizeProfiles();
             if (profilesWritable) migrateLegacyWaypoints(oldWaypoints);
             else legacyWaypoints.addAll(oldWaypoints);
             settings.sanitize();
             initializeLanguage();
-            normalizeProfiles();
             if (settingsWritable) saveSettings();
             boolean profilesSaved = !profilesWritable || saveProfiles();
             if (metadataWritable && profilesSaved) saveMetadata();
@@ -464,7 +477,7 @@ final class WaypointConfigStore {
         saveMetadata();
     }
 
-    private void ensureServerLoaded(String serverKey) {
+    void ensureServerLoaded(String serverKey) {
         String key = normalizeServerKey(serverKey);
         if (key.equals(loadedServerKey) && loadedWaypointFile != null) return;
         if (!profilesWritable) {
@@ -483,7 +496,7 @@ final class WaypointConfigStore {
                 createFreshServerFile(key);
                 return;
             }
-            PendingWaypoints pending = pendingWaypoints.get(file);
+            WaypointSaveQueue.Snapshot pending = saves.latest(file);
             if (pending != null) {
                 if (!key.equals(pending.serverKey())) {
                     bindUnreadableServerFile(key, file);
@@ -545,7 +558,7 @@ final class WaypointConfigStore {
 
     private List<Waypoint> readMetadata() throws IOException {
         if (!Files.isRegularFile(waypointFile)) return new ArrayList<>();
-        JsonElement root = JsonParser.parseString(Files.readString(waypointFile));
+        JsonElement root = JsonParser.parseString(readJson(waypointFile));
         JsonElement entries = root;
         if (!root.isJsonArray()) {
             JsonObject object = root.getAsJsonObject();
@@ -562,7 +575,7 @@ final class WaypointConfigStore {
 
     private void loadSettings() throws IOException {
         if (!Files.isRegularFile(settingsFile)) return;
-        JsonElement json = JsonParser.parseString(Files.readString(settingsFile));
+        JsonElement json = JsonParser.parseString(readJson(settingsFile));
         WaypointSettings loaded = GSON.fromJson(json, WaypointSettings.class);
         if (loaded != null) {
             if (loaded.schemaVersion > CURRENT_SCHEMA_VERSION) throw new IOException("Unsupported settings schema");
@@ -576,10 +589,11 @@ final class WaypointConfigStore {
     private void loadProfiles() throws IOException {
         if (!Files.isRegularFile(profilesFile)) return;
         Type type = new TypeToken<Map<String, ServerProfiles>>() { }.getType();
-        Map<String, ServerProfiles> loaded = GSON.fromJson(Files.readString(profilesFile), type);
+        Map<String, ServerProfiles> loaded = GSON.fromJson(readJson(profilesFile), type);
         if (loaded != null) {
             for (ServerProfiles state : loaded.values()) {
-                if (state != null && state.schemaVersion > CURRENT_SCHEMA_VERSION) {
+                if (state == null) throw new IOException("Invalid profile");
+                if (state.schemaVersion > CURRENT_SCHEMA_VERSION) {
                     throw new IOException("Unsupported profiles schema");
                 }
             }
@@ -649,20 +663,12 @@ final class WaypointConfigStore {
     }
 
     private ServerWaypoints readServerWaypoints(Path file) throws IOException {
-        JsonElement root = JsonParser.parseString(Files.readString(file));
-        int schema = 0;
-        JsonElement waypointElement;
-        if (root.isJsonArray()) waypointElement = root;
-        else {
-            JsonObject object = root.getAsJsonObject();
-            schema = WaypointStyleMigration.schema(object, WaypointStyleMigration.WAYPOINT_SCHEMA);
-            if (!object.has("waypoints") || !object.get("waypoints").isJsonArray()) {
-                throw new IOException("Invalid waypoint file");
-            }
-            waypointElement = object.get("waypoints");
+        WaypointFile.Contents contents;
+        try (var source = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            contents = WAYPOINTS.read(source);
         }
-        List<Waypoint> loaded = GSON.fromJson(waypointElement, WAYPOINT_LIST);
-        if (loaded == null) throw new IOException("Invalid waypoint list");
+        List<Waypoint> loaded = contents.waypoints();
+        int schema = contents.schema();
         boolean legacy = schema < WaypointStyleMigration.WAYPOINT_SCHEMA;
         if (legacy) {
             try {
@@ -677,32 +683,22 @@ final class WaypointConfigStore {
 
     private record ServerWaypoints(List<Waypoint> waypoints, boolean legacy, boolean writable) { }
 
-    private boolean saveWaypoints() {
-        if (loadedServerKey == null || loadedWaypointFile == null) {
-            ensureServerLoaded(ServerScope.current());
-            if (loadedWaypointFile == null) return false;
-        }
-        if (!waypointWritable) return false;
+    private void saveWaypoints() {
+        waypointRevision++;
+        saves.save(loadedWaypointFile, loadedServerKey, waypoints);
+    }
+
+    private boolean saveWaypointsNow() {
         waypointRevision++;
         return persistWaypoints(loadedWaypointFile, loadedServerKey, waypoints);
     }
 
-    private record PendingWaypoints(String serverKey, List<Waypoint> waypoints) { }
-
     private boolean persistWaypoints(Path file, String serverKey, List<Waypoint> values) {
-        if (writeServerWaypoints(file, values)) {
-            pendingWaypoints.remove(file);
-            return true;
-        }
-        pendingWaypoints.put(file, new PendingWaypoints(serverKey, List.copyOf(values)));
-        return false;
+        return saves.save(file, serverKey, values).join();
     }
 
-    private boolean writeServerWaypoints(Path file, List<Waypoint> values) {
-        JsonObject root = new JsonObject();
-        root.addProperty("schemaVersion", WaypointStyleMigration.WAYPOINT_SCHEMA);
-        root.add("waypoints", GSON.toJsonTree(values, WAYPOINT_LIST));
-        return write(file, GSON.toJson(root));
+    private static boolean writeServerWaypoints(Path file, List<Waypoint> values) {
+        return write(file, target -> WAYPOINTS.write(target, values));
     }
 
     private void saveMetadata() {
@@ -734,15 +730,14 @@ final class WaypointConfigStore {
 
     private ServerProfiles profileState(String serverKey) {
         String key = normalizeServerKey(serverKey);
+        ServerProfiles existing = profiles.get(key);
+        if (existing != null) return existing;
         migrateLegacySingleplayerProfile(key);
-        ServerProfiles state = profiles.computeIfAbsent(key, ignored -> new ServerProfiles());
-        normalizeProfile(state);
-        return state;
+        return profiles.computeIfAbsent(key, ignored -> new ServerProfiles());
     }
 
     private void migrateLegacySingleplayerProfile(String key) {
         if (!key.startsWith("singleplayer:") || !key.equals(ServerScope.current())) return;
-        if (profiles.containsKey(key)) return;
         String[] legacyKeys = {"singleplayer:.", ServerScope.legacySingleplayer()};
         for (String legacyKey : legacyKeys) {
             if (legacyKey == null || legacyKey.equals(key)) continue;
@@ -816,17 +811,29 @@ final class WaypointConfigStore {
         if (languages != null) languages.retryPendingSave();
         if (languageSavePending && settingsWritable) saveLanguage();
         if (recentIconsSavePending) saveRecentIcons();
-        flushPendingData();
+        retryMetadata();
+        saves.retry();
         if (inWorld && !legacyWaypoints.isEmpty() && profilesWritable && metadataWritable
                 && !profilesSavePending && !metadataSavePending) claimLegacy(ServerScope.current());
     }
 
-    private boolean flushPendingData() {
+    private void retryMetadata() {
         if (profilesSavePending && profilesWritable) saveProfiles();
         if (metadataSavePending && metadataWritable && !profilesSavePending) saveMetadata();
-        pendingWaypoints.entrySet().removeIf(entry ->
-                writeServerWaypoints(entry.getKey(), entry.getValue().waypoints()));
-        return !profilesSavePending && !metadataSavePending && pendingWaypoints.isEmpty();
+    }
+
+    boolean flushPendingData() {
+        retryMetadata();
+        return saves.flush() && !profilesSavePending && !metadataSavePending;
+    }
+
+    void close() {
+        if (settingsSavePending) saveSettings();
+        if (languages != null) languages.retryPendingSave();
+        if (languageSavePending) saveLanguage();
+        if (recentIconsSavePending) saveRecentIcons();
+        retryMetadata();
+        saves.close();
     }
 
     private static void requireSupportedSchema(JsonObject object) throws IOException {
@@ -839,12 +846,36 @@ final class WaypointConfigStore {
         }
     }
 
-    private static boolean write(Path file, String json) {
+    private String readJson(Path file) throws IOException {
+        String json = Files.readString(file);
+        rememberJson(file, json);
+        return json;
+    }
+
+    private boolean write(Path file, String json) {
+        if (json.equals(savedJson.get(file)) && Files.isRegularFile(file)) return true;
+        if (!write(file, target -> target.write(json))) return false;
+        rememberJson(file, json);
+        return true;
+    }
+
+    private void rememberJson(Path file, String json) {
+        if (json.length() <= 256 * 1024) savedJson.put(file, json);
+        else savedJson.remove(file);
+    }
+
+    private interface Content {
+        void write(Writer target) throws IOException;
+    }
+
+    private static boolean write(Path file, Content content) {
         Path temporary = null;
         try {
             Files.createDirectories(file.getParent());
             temporary = Files.createTempFile(file.getParent(), file.getFileName().toString(), ".tmp");
-            Files.writeString(temporary, json, StandardCharsets.UTF_8);
+            try (Writer target = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
+                content.write(target);
+            }
             try {
                 Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException ignored) {

@@ -69,7 +69,7 @@ final class WaypointPresetsScreen extends ScaledScreen {
         for (Row row : rows) {
             for (Button button : row.buttons()) {
                 button.setY(y);
-                button.visible = y >= viewportTop() && y + 20 <= viewportBottom();
+                GuiAccess.setVisible(button, y >= viewportTop() && y + 20 <= viewportBottom());
             }
             y += 26;
         }
@@ -99,22 +99,22 @@ final class WaypointPresetsScreen extends ScaledScreen {
             context.centeredText(font, "<", left + 312, addY + 7, color);
         }
         for (Row row : rows) {
-            if (!row.edit.visible) continue;
+            if (!GuiAccess.visible(row.edit)) continue;
             if (defaultPreset.equals(row.id)) {
                 int y = row.edit.getY();
                 context.fill(left + 16, y, left + 17, y + 20, PresetPreferences.DEFAULT_MARKER);
                 context.fill(left + 17, y + 1, left + 18, y + 19, PresetPreferences.DEFAULT_MARKER);
             }
             row.icon.draw(context, left + 20, row.edit.getY() + 2);
-            for (Button button : row.buttons()) button.extractRenderState(context, mouseX, mouseY, delta);
+            for (Button button : row.buttons()) GuiAccess.draw(button, context, mouseX, mouseY, delta);
         }
         context.disableScissor();
         for (Row row : rows) {
-            if (row.id.equals(pendingDelete) && row.delete.visible) {
+            if (row.id.equals(pendingDelete) && GuiAccess.visible(row.delete)) {
                 context.text(font, UiText.get("Sure?", "Na pewno?"), left + 348, row.delete.getY() + 6, 0xFFFFA0A0);
             }
         }
-        backButton.extractRenderState(context, mouseX, mouseY, delta);
+        GuiAccess.draw(backButton, context, mouseX, mouseY, delta);
         WaypointSettingsScreen.drawLargeTitle(context, font, title, width / 2f, top + 7);
         if (!notice.isEmpty()) context.centeredText(font, notice, width / 2, top + 247, 0xFFFFA0A0);
         if (maxScroll() > 0) {
@@ -127,7 +127,7 @@ final class WaypointPresetsScreen extends ScaledScreen {
 
     @Override protected boolean clickContent(double x, double y, int button) {
         boolean confirmation = pendingDelete != null && rows.stream()
-                .anyMatch(row -> row.id.equals(pendingDelete) && row.delete.visible && row.delete.isMouseOver(x, y));
+                .anyMatch(row -> row.id.equals(pendingDelete) && GuiAccess.visible(row.delete) && row.delete.isMouseOver(x, y));
         if (!confirmation) pendingDelete = null;
         if (button == InputConstants.MOUSE_BUTTON_LEFT && maxScroll() > 0 && x >= left + 334 && x < left + 344 && y >= viewportTop() && y < viewportBottom()) {
             draggingScrollbar = true;
@@ -166,7 +166,7 @@ final class WaypointPresetsScreen extends ScaledScreen {
         return super.releaseContent(x, y, button);
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
+    @Override public void drawBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
 
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
 

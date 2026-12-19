@@ -688,7 +688,7 @@ final class WaypointPresetEditorScreen extends ScaledScreen {
         super.removed();
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
+    @Override public void drawBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
     private record PropertyWidget(AbstractWidget widget, int y) { }
     private record InputOutline(int x, int y, int width) { }

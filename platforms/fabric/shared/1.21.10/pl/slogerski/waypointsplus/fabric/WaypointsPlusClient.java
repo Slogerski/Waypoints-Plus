@@ -116,10 +116,14 @@ public final class WaypointsPlusClient implements ClientModInitializer {
                 if (client.player != null && client.world != null) WaypointVisibility.toggle();
             }
         });
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> config.close());
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> config.ensureServerLoaded(ServerScope.current()));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             WaypointVisibility.reset();
             while (toggleVisibilityKey.wasPressed()) { }
             WaypointHudRenderer.invalidate();
+            ServerScope.reset();
+            config.flushPendingData();
             if (hasPlayerPosition) {
                 config.savePlayerPosition(lastPlayerX, lastPlayerY, lastPlayerZ);
                 hasPlayerPosition = false;

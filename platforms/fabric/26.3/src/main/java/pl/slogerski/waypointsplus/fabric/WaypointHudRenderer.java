@@ -1,11 +1,11 @@
 package pl.slogerski.waypointsplus.fabric;
 
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -15,36 +15,16 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import pl.slogerski.waypointsplus.core.LaserVisibility;
-import pl.slogerski.waypointsplus.core.WaypointGrouping;
+import pl.slogerski.waypointsplus.core.WaypointIconStack;
 import pl.slogerski.waypointsplus.core.WaypointRenderLifecycle;
-import pl.slogerski.waypointsplus.core.Waypoint;
-import pl.slogerski.waypointsplus.core.WaypointDimensionProjection;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import pl.slogerski.waypointsplus.fabric.WaypointRenderPlan.DisplayTarget;
+import pl.slogerski.waypointsplus.fabric.WaypointRenderPlan.PreparedWaypoint;
+import pl.slogerski.waypointsplus.fabric.WaypointRenderPlan.PresetBatch;
+import pl.slogerski.waypointsplus.fabric.WaypointRenderPlan.SmartStack;
 
 final class WaypointHudRenderer {
-    private static final double MAX_BILLBOARD_DISTANCE = 24.0;
-    private static final List<PreparedWaypoint> VISIBLE_CLASSIC = new ArrayList<>();
-    private static final Map<String, PresetBatch> PRESETS = new LinkedHashMap<>();
-    private static final WaypointGrouping SMART_GROUPS = new WaypointGrouping();
-    private static final SmartWaypointRefresh SMART_REFRESH = new SmartWaypointRefresh();
-    private static final List<PreparedWaypoint> SMART_CANDIDATES = new ArrayList<>();
-    private static final List<SmartStack> SMART_STACKS = new ArrayList<>();
-    private static final WaypointPreset SMART_PRESET = WaypointPreset.designed();
-    private static final WaypointProjection PROJECTION = new WaypointProjection();
-    private static long cachedRevision = Long.MIN_VALUE;
-    private static long cachedPresetRevision = Long.MIN_VALUE;
-    private static long cachedLayoutRevision = Long.MIN_VALUE;
-    private static String cachedServerKey;
-    private static String cachedProfile;
-    private static String cachedDimension;
-    private static boolean cachedCrossDimensionWaypoints;
-    private static int cachedSmartDistance;
-    private static boolean cachedHasIcons;
-    private static List<PreparedWaypoint> cachedWaypoints = List.of();
+    private static final WaypointRenderPlan PLAN = new WaypointRenderPlan(
+            (label, settings, distance) -> label.update(Minecraft.getInstance().font, settings, distance));
     private static final WaypointRenderLifecycle LIFECYCLE = new WaypointRenderLifecycle();
     private static final Runnable CLEAR_CACHE = WaypointHudRenderer::clearCache;
 
@@ -61,7 +41,7 @@ final class WaypointHudRenderer {
                         invalidate();
                     }
                 });
-        LevelRenderEvents.COLLECT_SUBMITS.register(WaypointHudRenderer::render);
+        WaypointRenderEvent.register(WaypointHudRenderer::render);
     }
 
     static void invalidate() {
@@ -73,29 +53,22 @@ final class WaypointHudRenderer {
     }
 
     private static void clearCache() {
-        for (PresetBatch batch : PRESETS.values()) batch.close();
-        PRESETS.clear(); VISIBLE_CLASSIC.clear();
-        SMART_CANDIDATES.clear(); SMART_GROUPS.clear();
-        SMART_STACKS.clear(); SMART_REFRESH.reset();
-        cachedWaypoints = List.of();
-        cachedHasIcons = false;
-        cachedRevision = Long.MIN_VALUE;
-        cachedPresetRevision = Long.MIN_VALUE;
-        cachedLayoutRevision = Long.MIN_VALUE;
+        PLAN.clear();
     }
 
-    private static void render(LevelRenderContext context) {
+    private static void render(PoseStack matrices, GameRenderer gameRenderer, LevelRenderState levelState,
+                               SubmitNodeCollector buffers) {
         if (WaypointVisibility.hidden() || !LIFECYCLE.beginFrame(CLEAR_CACHE)) return;
         try {
-            renderFrame(context);
+            renderFrame(matrices, gameRenderer, levelState, buffers);
         } finally {
             LIFECYCLE.endFrame();
         }
     }
 
-    private static void renderFrame(LevelRenderContext context) {
+    private static void renderFrame(PoseStack matrices, GameRenderer gameRenderer, LevelRenderState levelState,
+                                    SubmitNodeCollector buffers) {
         Minecraft minecraft = Minecraft.getInstance();
-        PoseStack matrices = context.poseStack();
         if (minecraft.player == null || minecraft.level == null || matrices == null) return;
         WaypointConfigStore store = WaypointsPlusClient.config();
         WaypointSettings settings = store.settings();
@@ -103,335 +76,72 @@ final class WaypointHudRenderer {
         String dimension = minecraft.level.dimension().identifier().toString();
         String serverKey = ServerScope.current();
         String profile = store.activeProfile(serverKey);
-        prepare(store, serverKey, profile, dimension, settings.crossDimensionWaypoints);
-        Camera camera = context.gameRenderer().mainCamera();
+        PLAN.prepare(store, serverKey, profile, dimension, settings.crossDimensionWaypoints);
+        if (PLAN.waypoints.isEmpty()) return;
+        Camera camera = gameRenderer.mainCamera();
         Vec3 cameraPos = camera.position();
-        net.minecraft.client.renderer.SubmitNodeCollector buffers = context.submitNodeCollector();
         int bottomY = settings.laserEnabled ? minecraft.level.getMinY() : 0;
         int topY = settings.laserEnabled ? bottomY + minecraft.level.getHeight() : 0;
         LaserVisibility laserView = settings.laserEnabled
                 ? LaserVisibility.fromCamera(camera.yRot(), camera.xRot(), cameraPos.x, cameraPos.y, cameraPos.z,
                         bottomY, topY) : null;
-        double yaw = Math.toRadians(camera.yRot()), pitch = Math.toRadians(camera.xRot());
-        double cosPitch = Math.cos(pitch);
-        double viewX = -Math.sin(yaw) * cosPitch, viewY = -Math.sin(pitch), viewZ = Math.cos(yaw) * cosPitch;
-        VISIBLE_CLASSIC.clear();
-        double smartDistanceSquared = (double) settings.smartDistance * settings.smartDistance;
-        boolean groupWaypoints = settings.smartWaypoints && WaypointGrouping.canGroup(cachedWaypoints.size(), cachedHasIcons);
-        if (groupWaypoints) {
-            int farCount = 0;
-            boolean farIcon = false;
-            for (SmartStack stack : SMART_STACKS) {
-                stack.eligibleMembers = 0;
-                stack.nearest = null;
-                stack.representative = null;
-                stack.replacement = null;
-                stack.iconMembers = 0;
-                stack.visibleMembers = 0;
-                stack.memberLeft = stack.memberTop = Float.POSITIVE_INFINITY;
-                stack.memberRight = stack.memberBottom = Float.NEGATIVE_INFINITY;
-            }
-            if (cachedSmartDistance != settings.smartDistance) SMART_REFRESH.reset();
-            cachedSmartDistance = settings.smartDistance;
-            double playerX = minecraft.player.getX(), playerY = minecraft.player.getY(), playerZ = minecraft.player.getZ();
-            for (PreparedWaypoint prepared : cachedWaypoints) {
+        if (laserView != null) {
+            for (PreparedWaypoint prepared : PLAN.waypoints) {
                 DisplayTarget target = prepared.target;
-                double dx = target.x - playerX, dy = target.y - playerY, dz = target.z - playerZ;
-                prepared.playerDistanceSquared = dx * dx + dy * dy + dz * dz;
-                boolean far = prepared.playerDistanceSquared > smartDistanceSquared;
-                if (prepared.smartDistanceKnown && prepared.smartFar != far) SMART_REFRESH.membershipChanged();
-                prepared.smartDistanceKnown = true;
-                prepared.smartFar = far;
-                if (!far) continue;
-                farCount++;
-                farIcon |= prepared.batch != null && prepared.batch.preset.icon;
-                if (prepared.stack != null) {
-                    SmartStack stack = prepared.stack;
-                    stack.eligibleMembers++;
-                    if (prepared.batch != null && prepared.batch.preset.icon) stack.iconMembers++;
-                    if (stack.nearest == null || prepared.playerDistanceSquared < stack.nearest.playerDistanceSquared) {
-                        stack.nearest = prepared;
-                    }
-                }
-            }
-            groupWaypoints = WaypointGrouping.canGroup(farCount, farIcon);
-        }
-        if (!groupWaypoints && !SMART_STACKS.isEmpty()) {
-            for (PreparedWaypoint prepared : cachedWaypoints) prepared.stack = null;
-            SMART_STACKS.clear();
-        }
-        boolean refreshSmart = SMART_REFRESH.due(groupWaypoints, System.nanoTime());
-        if (refreshSmart) {
-            SMART_CANDIDATES.clear();
-            SMART_GROUPS.begin(minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight(),
-                    cachedWaypoints.size(), settings.smartDistance);
-            var cameraState = context.levelState().cameraRenderState;
-            PROJECTION.begin(cameraState.projectionMatrix, cameraState.viewRotationMatrix,
-                    minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
-        }
-        for (PresetBatch batch : PRESETS.values()) batch.visible.clear();
-        for (PreparedWaypoint prepared : cachedWaypoints) {
-            DisplayTarget target = prepared.target;
-            prepared.hidden = false;
-            prepared.compact = false;
-            if (refreshSmart) prepared.group = -1;
-            if (laserView != null && laserView.isPotentiallyVisible(target.x, target.z)) {
-                drawLaser(matrices, buffers, cameraPos, target,
-                        prepared.label.marker(settings.markerArgb), bottomY, topY);
-            }
-            double dx = target.x - cameraPos.x, dy = target.y + 1.5 - cameraPos.y, dz = target.z - cameraPos.z;
-            double lengthSquared = dx * dx + dy * dy + dz * dz;
-            double dot = dx * viewX + dy * viewY + dz * viewZ;
-            if (prepared.batch == null && dot < 0 && dot * dot > 0.0225 * lengthSquared) continue;
-            double distance = Math.sqrt(lengthSquared);
-            prepared.distance = distance;
-            double visibleDistance = Math.min(distance, MAX_BILLBOARD_DISTANCE);
-            float scale = 0.025f * settings.scale * (float) Math.max(1, visibleDistance / 10);
-            prepared.updated = refreshSmart || !groupWaypoints || prepared.batch == null
-                    || !prepared.batch.preset.icon || dot < 0;
-            if (prepared.updated) prepared.label.update(minecraft.font, settings, distance);
-            if (prepared.batch != null && dot < -0.15 * distance && visibleDistance > 0
-                    && -dot > prepared.label.radius() * scale * distance / visibleDistance) continue;
-            if (distance > MAX_BILLBOARD_DISTANCE) {
-                double factor = MAX_BILLBOARD_DISTANCE / distance;
-                dx *= factor; dy *= factor; dz *= factor;
-            }
-            prepared.label.matrix.set(matrices.last().pose()).translate((float) dx, (float) dy, (float) dz)
-                    .rotate(camera.rotation()).scale(scale, -scale, scale);
-            if (groupWaypoints && prepared.smartFar && prepared.stack != null
-                    && prepared.batch != null && prepared.batch.preset.icon) {
-                SmartStack stack = prepared.stack;
-                if (stack.representative == null
-                        || prepared.playerDistanceSquared < stack.representative.playerDistanceSquared) {
-                    stack.representative = prepared;
-                }
-            }
-            if (prepared.batch == null) {
-                VISIBLE_CLASSIC.add(prepared);
-                if (refreshSmart) collectSmart(prepared);
-            }
-            else {
-                prepared.batch.visible.add(prepared);
-                if (refreshSmart) collectSmart(prepared);
-            }
-        }
-        if (refreshSmart) rebuildSmart(minecraft, settings);
-        if (groupWaypoints) {
-            VISIBLE_CLASSIC.removeIf(prepared -> prepared.smartFar && prepared.stack != null && prepared.stack.collapsed());
-            for (PresetBatch batch : PRESETS.values()) {
-                for (PreparedWaypoint prepared : batch.visible) {
-                    SmartStack stack = prepared.stack;
-                    if (prepared.smartFar && stack != null && stack.collapsed()) {
-                        if (stack.representative != prepared) { prepared.hidden = true; continue; }
-                        prepared.compact = true;
-                        updateSmartLabel(prepared, stack.nearest, stack.eligibleMembers, minecraft, settings);
-                    }
-                }
-                batch.visible.removeIf(prepared -> prepared.hidden);
-                for (PreparedWaypoint prepared : batch.visible) {
-                    if (!prepared.compact && !prepared.updated) prepared.label.update(minecraft.font, settings, prepared.distance);
+                if (laserView.isPotentiallyVisible(target.x, target.z)) {
+                    drawLaser(matrices, buffers, cameraPos, target,
+                            prepared.label.marker(settings.markerArgb), bottomY, topY);
                 }
             }
         }
-        var panelQueue = buffers.order(1);
-        var iconQueue = buffers.order(2);
-        var textQueue = buffers.order(3);
-        for (PreparedWaypoint prepared : VISIBLE_CLASSIC) prepared.label.drawPanel(minecraft.font, panelQueue);
-        for (PresetBatch batch : PRESETS.values()) {
+        var cameraState = levelState.cameraRenderState;
+        PLAN.projection.begin(cameraState.projectionMatrix, cameraState.viewRotationMatrix,
+                minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+        int maxStackIcons = PLAN.layout(settings, matrices.last().pose(), camera.rotation(), false,
+                cameraPos.x, cameraPos.y, cameraPos.z,
+                minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ());
+        var panelQueue = buffers.order(WaypointIconStack.PANEL_ORDER);
+        var textQueue = buffers.order(WaypointIconStack.TEXT_ORDER);
+        for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawPanel(minecraft.font, panelQueue);
+        for (PresetBatch batch : PLAN.presets.values()) {
             for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawPanel(minecraft.font, panelQueue);
         }
 
-        for (PresetBatch batch : PRESETS.values()) {
-            if (batch.preset.icon && !batch.iconPrepared && !batch.visible.isEmpty()) {
+        for (PresetBatch batch : PLAN.presets.values()) {
+            if (batch.preset.icon && !batch.iconPrepared && (!batch.visible.isEmpty() || batch.stackNeeded)) {
                 batch.iconPrepared = true;
                 batch.icon = new WaypointPresetIcon(batch.preset);
                 break;
             }
         }
-        for (PresetBatch batch : PRESETS.values()) {
-            if (batch.icon == null || batch.visible.isEmpty()) continue;
-            for (PreparedWaypoint prepared : batch.visible) {
-                WaypointPreset layout = prepared.compact ? SMART_PRESET : batch.preset;
-                WaypointLabel label = prepared.renderLabel();
-                batch.icon.draw(label.matrix, iconQueue, label.iconX(), label.iconY(), layout.iconScale);
-            }
-        }
-
-        for (PreparedWaypoint prepared : VISIBLE_CLASSIC) prepared.label.drawText(textQueue);
-        for (PresetBatch batch : PRESETS.values()) {
+        for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawText(textQueue);
+        for (PresetBatch batch : PLAN.presets.values()) {
             for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawText(textQueue);
         }
 
-    }
+        for (int rank = maxStackIcons - 1; rank > 0; rank--) {
+            net.minecraft.client.renderer.OrderedSubmitNodeCollector icons = null;
+            for (SmartStack stack : PLAN.stacks) {
+                if (rank >= stack.icons.size()) continue;
+                WaypointPresetIcon icon = stack.icons.get(rank).batch.icon;
+                if (icon == null) continue;
+                if (icons == null) icons = buffers.order(WaypointIconStack.drawOrder(rank));
+                WaypointLabel label = stack.representative.renderLabel();
+                float scale = stack.representative.iconScale();
+                float offset = WaypointIconStack.offset(rank, scale);
+                icon.draw(label.matrix, icons, label.iconX() + offset, label.iconY() - offset, scale);
+            }
+        }
+        net.minecraft.client.renderer.OrderedSubmitNodeCollector icons = null;
+        for (PresetBatch batch : PLAN.presets.values()) {
+            if (batch.icon == null || batch.visible.isEmpty()) continue;
+            if (icons == null) icons = buffers.order(WaypointIconStack.drawOrder(0));
+            for (PreparedWaypoint prepared : batch.visible) {
+                WaypointLabel label = prepared.renderLabel();
+                batch.icon.draw(label.matrix, icons, label.iconX(), label.iconY(), prepared.iconScale());
+            }
+        }
 
-    private static void rebuildSmart(Minecraft minecraft, WaypointSettings settings) {
-        SMART_CANDIDATES.removeIf(prepared -> prepared.stack != null && prepared.stack.valid());
-        for (SmartStack stack : SMART_STACKS) {
-            if (!stack.collapsed() || stack.visibleMembers != stack.eligibleMembers) continue;
-            PreparedWaypoint prepared = stack.representative;
-            updateSmartLabel(prepared, stack.nearest, stack.eligibleMembers, minecraft, settings);
-            WaypointLabel label = prepared.smartLabel;
-            if (!PROJECTION.project(label.matrix, label.visualLeft(), label.visualTop(),
-                    label.visualRight() - label.visualLeft(), label.visualBottom() - label.visualTop())
-                    || !SMART_GROUPS.visibleBounds(PROJECTION.left, PROJECTION.top, PROJECTION.right, PROJECTION.bottom)) continue;
-            prepared.screenLeft = PROJECTION.left; prepared.screenTop = PROJECTION.top;
-            prepared.screenRight = PROJECTION.right; prepared.screenBottom = PROJECTION.bottom;
-            SMART_CANDIDATES.add(prepared);
-        }
-        PreparedWaypoint[] candidatesByGroup = new PreparedWaypoint[SMART_CANDIDATES.size()];
-        for (PreparedWaypoint prepared : SMART_CANDIDATES) {
-            SmartStack stack = prepared.stack != null && prepared.stack.valid() ? prepared.stack : null;
-            prepared.group = SMART_GROUPS.add(prepared.screenLeft, prepared.screenTop,
-                    prepared.screenRight, prepared.screenBottom,
-                    stack == null ? prepared.playerDistanceSquared : stack.nearest.playerDistanceSquared,
-                    stack != null || prepared.batch != null && prepared.batch.preset.icon,
-                    stack == null ? 1 : stack.eligibleMembers, stack != null && stack.dense);
-            if (prepared.group >= 0) {
-                candidatesByGroup[prepared.group] = prepared;
-                if (stack != null) SMART_GROUPS.memberBounds(prepared.group,
-                        stack.memberLeft, stack.memberTop, stack.memberRight, stack.memberBottom);
-            }
-        }
-        SMART_CANDIDATES.removeIf(prepared -> prepared.group < 0);
-        SMART_GROUPS.finish();
-        for (PreparedWaypoint prepared : SMART_CANDIDATES) {
-            if (!SMART_GROUPS.collapsed(prepared.group) || !SMART_GROUPS.representative(prepared.group)
-                    || !SMART_GROUPS.denseGroup(prepared.group)) continue;
-            updateSmartLabel(prepared, smartNearest(candidatesByGroup[SMART_GROUPS.nearestIndex(prepared.group)]),
-                    SMART_GROUPS.groupSize(prepared.group), minecraft, settings);
-            WaypointLabel label = prepared.smartLabel;
-            if (PROJECTION.project(label.matrix, label.visualLeft(), label.visualTop(),
-                    label.visualRight() - label.visualLeft(), label.visualBottom() - label.visualTop())) {
-                SMART_GROUPS.includeStackBounds(prepared.group, PROJECTION.left, PROJECTION.top, PROJECTION.right, PROJECTION.bottom);
-            }
-        }
-        SMART_GROUPS.finish();
-        SmartStack[] replacements = new SmartStack[candidatesByGroup.length];
-        for (PreparedWaypoint prepared : SMART_CANDIDATES) {
-            if (!SMART_GROUPS.collapsed(prepared.group)) continue;
-            int representative = SMART_GROUPS.representativeIndex(prepared.group);
-            if (replacements[representative] == null) {
-                replacements[representative] = new SmartStack(candidatesByGroup[representative],
-                        smartNearest(candidatesByGroup[SMART_GROUPS.nearestIndex(prepared.group)]),
-                        SMART_GROUPS.denseGroup(prepared.group));
-            }
-            SmartStack replacement = replacements[representative];
-            SmartStack previous = prepared.stack;
-            if (previous != null && previous.valid()) {
-                previous.replacement = replacement;
-                replacement.eligibleMembers += previous.eligibleMembers;
-                replacement.iconMembers += previous.iconMembers;
-            } else {
-                replacement.eligibleMembers++;
-                if (prepared.batch != null && prepared.batch.preset.icon) replacement.iconMembers++;
-            }
-        }
-        for (PreparedWaypoint prepared : cachedWaypoints) {
-            SmartStack previous = prepared.stack;
-            if (prepared.smartFar && previous != null && previous.valid()) {
-                if (previous.replacement != null) prepared.stack = previous.replacement;
-            } else {
-                prepared.stack = prepared.group >= 0 && SMART_GROUPS.collapsed(prepared.group)
-                        ? replacements[SMART_GROUPS.representativeIndex(prepared.group)] : null;
-            }
-        }
-        SMART_STACKS.removeIf(stack -> !stack.valid() || stack.replacement != null);
-        for (SmartStack stack : replacements) if (stack != null) SMART_STACKS.add(stack);
-    }
-
-    private static PreparedWaypoint smartNearest(PreparedWaypoint prepared) {
-        return prepared.stack != null && prepared.stack.valid() ? prepared.stack.nearest : prepared;
-    }
-
-    private static void updateSmartLabel(PreparedWaypoint prepared, PreparedWaypoint nearest, int count,
-                                         Minecraft minecraft, WaypointSettings settings) {
-        if (prepared.smartLabel == null || prepared.smartLabelSource != nearest || prepared.smartLabelCount != count) {
-            String name = nearest.waypoint.name() + " (" + count + ")";
-            Waypoint original = nearest.waypoint;
-            Waypoint grouped = new Waypoint(original.id(), name, original.serverKey(), original.profile(),
-                    original.dimension(), original.x(), original.y(), original.z(), original.colorArgb());
-            DisplayTarget target = nearest.target;
-            prepared.smartLabel = new WaypointLabel(grouped, target.x, target.y, target.z, SMART_PRESET);
-            prepared.smartLabelSource = nearest;
-            prepared.smartLabelCount = count;
-        }
-        prepared.smartLabel.update(minecraft.font, settings, Math.sqrt(nearest.playerDistanceSquared));
-        prepared.smartLabel.matrix.set(prepared.label.matrix);
-    }
-
-    private static void collectSmart(PreparedWaypoint prepared) {
-        if (!prepared.smartFar) return;
-        float left = prepared.label.visualLeft();
-        float top = prepared.label.visualTop();
-        float width = prepared.label.visualRight() - left;
-        float height = prepared.label.visualBottom() - top;
-        if (!PROJECTION.project(prepared.label.matrix, left, top, width, height)) return;
-        prepared.screenLeft = PROJECTION.left; prepared.screenTop = PROJECTION.top;
-        prepared.screenRight = PROJECTION.right; prepared.screenBottom = PROJECTION.bottom;
-        SMART_CANDIDATES.add(prepared);
-        if (prepared.stack != null && SMART_GROUPS.visibleBounds(PROJECTION.left, PROJECTION.top,
-                PROJECTION.right, PROJECTION.bottom)) {
-            SmartStack stack = prepared.stack;
-            stack.visibleMembers++;
-            float x = PROJECTION.left * 0.5f + PROJECTION.right * 0.5f;
-            float y = PROJECTION.top * 0.5f + PROJECTION.bottom * 0.5f;
-            stack.memberLeft = Math.min(stack.memberLeft, x); stack.memberTop = Math.min(stack.memberTop, y);
-            stack.memberRight = Math.max(stack.memberRight, x); stack.memberBottom = Math.max(stack.memberBottom, y);
-        }
-    }
-
-    private static void prepare(WaypointConfigStore store, String serverKey, String profile,
-                                String dimension, boolean crossDimensionWaypoints) {
-        long revision = store.waypointRevision(), presetRevision = WaypointPresetStore.revision();
-        if (revision == cachedRevision && presetRevision == cachedPresetRevision && serverKey.equals(cachedServerKey)
-                && profile.equals(cachedProfile) && dimension.equals(cachedDimension)
-                && crossDimensionWaypoints == cachedCrossDimensionWaypoints) return;
-        Map<String, PresetBatch> previous = new LinkedHashMap<>(PRESETS);
-        long layoutRevision = WaypointPresetStore.layoutRevision();
-        if (layoutRevision != cachedLayoutRevision) {
-            for (PresetBatch batch : previous.values()) batch.close();
-            previous.clear();
-        }
-        PRESETS.clear();
-        List<PreparedWaypoint> prepared = new ArrayList<>();
-        Map<String, WaypointPreset> definitions = new java.util.HashMap<>();
-        for (Waypoint waypoint : store.waypoints()) {
-            if (!serverKey.equals(waypoint.serverKey()) || !profile.equals(waypoint.profile())) continue;
-            double scale = WaypointDimensionProjection.scale(dimension, waypoint.dimension(), crossDimensionWaypoints);
-            if (Double.isNaN(scale)) continue;
-            DisplayTarget target = new DisplayTarget(Math.floor(waypoint.x() * scale) + 0.5, waypoint.y(),
-                    Math.floor(waypoint.z() * scale) + 0.5);
-            String presetId = waypoint.presetId();
-            PresetBatch batch = null;
-            if (!"default".equals(presetId)) {
-                WaypointPreset definition = definitions.computeIfAbsent(presetId, WaypointPresetStore::find);
-                String item = definition != null && definition.icon && !definition.pngIcon
-                        ? waypoint.iconId() : "";
-                String batchKey = presetId + "|" + item;
-                batch = PRESETS.get(batchKey);
-                if (batch == null) {
-                    batch = previous.remove(batchKey);
-                    if (batch == null) {
-                        if (definition != null) {
-                            WaypointPreset preset = item.isEmpty() ? definition : WaypointPresetStore.copy(definition);
-                            if (!item.isEmpty()) preset.item = item;
-                            batch = new PresetBatch(preset);
-                        }
-                    }
-                    if (batch != null) PRESETS.put(batchKey, batch);
-                }
-            }
-            prepared.add(new PreparedWaypoint(waypoint, target, batch,
-                    new WaypointLabel(waypoint, target.x, target.y, target.z, batch == null ? null : batch.preset)));
-        }
-        for (PresetBatch batch : previous.values()) batch.close();
-        SMART_STACKS.clear(); SMART_CANDIDATES.clear(); SMART_REFRESH.reset();
-        cachedWaypoints = List.copyOf(prepared);
-        cachedHasIcons = PRESETS.values().stream().anyMatch(batch -> batch.preset.icon);
-        cachedRevision = store.waypointRevision(); cachedPresetRevision = presetRevision;
-        cachedLayoutRevision = layoutRevision;
-        cachedServerKey = serverKey; cachedProfile = profile; cachedDimension = dimension;
-        cachedCrossDimensionWaypoints = crossDimensionWaypoints;
     }
 
     private static void drawLaser(PoseStack pose, SubmitNodeCollector submits, Vec3 cameraPos,
@@ -455,57 +165,5 @@ final class WaypointHudRenderer {
             vertices.addVertex(matrix, 0, bottom, halfWidth).setColor(color);
         });
         pose.popPose();
-    }
-
-    private record DisplayTarget(double x, double y, double z) { }
-    private static final class PreparedWaypoint {
-        final Waypoint waypoint;
-        final DisplayTarget target;
-        final PresetBatch batch;
-        final WaypointLabel label;
-        WaypointLabel smartLabel;
-        PreparedWaypoint smartLabelSource;
-        int smartLabelCount;
-        SmartStack stack;
-        boolean hidden, compact, updated;
-        boolean smartDistanceKnown, smartFar;
-        int group;
-        double distance, playerDistanceSquared;
-        float screenLeft, screenTop, screenRight, screenBottom;
-
-        PreparedWaypoint(Waypoint waypoint, DisplayTarget target, PresetBatch batch, WaypointLabel label) {
-            this.waypoint = waypoint; this.target = target; this.batch = batch; this.label = label;
-        }
-
-        WaypointLabel renderLabel() { return compact ? smartLabel : label; }
-    }
-
-    private static final class SmartStack {
-        PreparedWaypoint representative;
-        PreparedWaypoint nearest;
-        SmartStack replacement;
-        final boolean dense;
-        int eligibleMembers, iconMembers, visibleMembers;
-        float memberLeft, memberTop, memberRight, memberBottom;
-
-        SmartStack(PreparedWaypoint representative, PreparedWaypoint nearest, boolean dense) {
-            this.representative = representative;
-            this.nearest = nearest;
-            this.dense = dense;
-        }
-
-        boolean valid() { return WaypointGrouping.canGroup(eligibleMembers, iconMembers > 0); }
-        boolean collapsed() { return valid() && representative != null; }
-    }
-
-    private static final class PresetBatch implements AutoCloseable {
-        final WaypointPreset preset;
-        WaypointPresetIcon icon;
-        boolean iconPrepared;
-        final List<PreparedWaypoint> visible = new ArrayList<>();
-        PresetBatch(WaypointPreset preset) {
-            this.preset = preset;
-        }
-        @Override public void close() { if (icon != null) icon.close(); visible.clear(); }
     }
 }

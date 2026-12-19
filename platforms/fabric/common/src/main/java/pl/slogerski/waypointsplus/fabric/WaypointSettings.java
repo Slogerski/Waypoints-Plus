@@ -18,7 +18,7 @@ final class WaypointSettings {
     boolean deathWaypoints = false;
     boolean menuBackground = true;
     boolean crossDimensionWaypoints = true;
-    boolean smartWaypoints = false;
+    boolean smartWaypoints = true;
     int smartDistance = 250;
     boolean topDonateExpanded = true;
     String language = "en";
@@ -41,7 +41,7 @@ final class WaypointSettings {
         deathWaypoints = false;
         menuBackground = true;
         crossDimensionWaypoints = true;
-        smartWaypoints = false;
+        smartWaypoints = true;
         smartDistance = 250;
         language = "en";
         scale = 1.15f;

@@ -23,7 +23,7 @@ public final class PresetLayoutCheck {
 
         preset.labelLinked = false;
         layout.resolve(preset);
-        equal(-5, layout.top(5), "Unlinked text does not expand the background");
+        if (layout.hasPanel()) throw new AssertionError("Unlinked text must not produce a panel");
         preset.labelLinked = true;
         preset.icon = true;
         preset.iconLinked = false;
@@ -47,6 +47,7 @@ public final class PresetLayoutCheck {
         equal(16.5f, layout.bottom(0), "Scaled text bottom margin");
         equal(4, layout.top(5), "Padding added outside the text bounds");
         equal(19, layout.bottom(5), "Fractional bounds round outward");
+        distancePanel();
         designedLayout();
         resizeIcon();
         resizeText();
@@ -54,6 +55,42 @@ public final class PresetLayoutCheck {
         scaleFields();
         footerLayout();
         classicIcon();
+    }
+
+    private static void distancePanel() {
+        WaypointPreset preset = new WaypointPreset();
+        preset.border = false;
+        WaypointPresetLayout layout = new WaypointPresetLayout();
+        int panel = WaypointPresetLayout.BORDER;
+        layout.setText(preset, 1, 60, 36, 24, 9, true);
+        layout.resolve(preset);
+        if (!layout.hasPanel()) throw new AssertionError("Distance alone must support a background");
+        equal(27, layout.top(panel), "Distance background follows the text");
+
+        preset.distanceLinked = false;
+        layout.resolve(preset);
+        if (layout.hasPanel()) throw new AssertionError("Removing the final link must hide the panel");
+        equal(36, layout.textY(preset, 1), "Removing the link must keep the distance text in place");
+        if (layout.targetEdge(preset, 1, 0, layout.left(panel), layout.top(panel), 1) != -1) {
+            throw new AssertionError("An absent panel must not be a snap target");
+        }
+
+        preset.distanceLinked = true;
+        layout.setText(preset, 1, 60, 36, 24, 9, false);
+        layout.resolve(preset);
+        if (layout.hasPanel()) throw new AssertionError("Hidden distance must not produce a panel");
+
+        layout.setText(preset, 1, 60, 36, 24, 9, true);
+        layout.resolve(preset);
+        if (!layout.hasPanel()) throw new AssertionError("Showing the linked distance again must restore the panel");
+
+        preset.background = false;
+        preset.border = true;
+        layout.resolve(preset);
+        if (!layout.hasPanel()) throw new AssertionError("A linked border must work without background fill");
+        preset.distanceLinked = false;
+        layout.resolve(preset);
+        if (layout.hasPanel()) throw new AssertionError("An empty border must not be drawn either");
     }
 
     private static void designedLayout() {

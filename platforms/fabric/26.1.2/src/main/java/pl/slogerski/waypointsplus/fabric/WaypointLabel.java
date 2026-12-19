@@ -29,8 +29,6 @@ final class WaypointLabel {
     private final WaypointDistanceText distanceText = new WaypointDistanceText();
     private float left, top, right, bottom;
     private float contentLeft, contentTop, contentRight, contentBottom;
-    private double radius;
-    private double contentRadius;
     private PanelQuad[] panels = new PanelQuad[0];
 
     WaypointLabel(Waypoint waypoint, double x, double y, double z, WaypointPreset preset) {
@@ -72,8 +70,8 @@ final class WaypointLabel {
         if (!layoutChanged) return;
         float oldLeft = left, oldTop = top, oldRight = right, oldBottom = bottom;
         boolean first = !initialized;
+        boolean hadPanel = classic || layout.hasPanel();
         initialized = true;
-        contentRadius = 0;
         contentLeft = contentTop = Float.POSITIVE_INFINITY;
         contentRight = contentBottom = Float.NEGATIVE_INFINITY;
         if (classic) {
@@ -111,15 +109,16 @@ final class WaypointLabel {
             }
             if (preset.icon) includeContent(layout.left(4), layout.top(4), layout.right(4), layout.bottom(4));
         }
-        if (first || oldLeft != left || oldTop != top || oldRight != right || oldBottom != bottom) {
+        boolean hasPanel = classic || layout.hasPanel();
+        if (!hasPanel) {
+            if (Float.isFinite(contentLeft)) {
+                left = contentLeft; top = contentTop;
+                right = contentRight; bottom = contentBottom;
+            } else left = top = right = bottom = 0;
+        }
+        if (first || hadPanel != hasPanel || oldLeft != left || oldTop != top || oldRight != right || oldBottom != bottom) {
             buildPanel();
         }
-        radius = Math.max(contentRadius,
-                Math.max(Math.max(Math.abs(left), Math.abs(right)), Math.max(Math.abs(top), Math.abs(bottom)))) * 1.415;
-    }
-
-    double radius() {
-        return radius;
     }
 
     float visualLeft() { return Math.min(left, contentLeft); }
@@ -143,8 +142,6 @@ final class WaypointLabel {
     private void includeContent(float l, float t, float r, float b) {
         contentLeft = Math.min(contentLeft, l); contentTop = Math.min(contentTop, t);
         contentRight = Math.max(contentRight, r); contentBottom = Math.max(contentBottom, b);
-        contentRadius = Math.max(contentRadius,
-                Math.max(Math.max(Math.abs(l), Math.abs(r)), Math.max(Math.abs(t), Math.abs(b))));
     }
 
     void drawPanel(MultiBufferSource buffers) {
@@ -169,6 +166,10 @@ final class WaypointLabel {
     }
 
     private void buildPanel() {
+        if (!classic && !layout.hasPanel()) {
+            if (panels.length != 0) panels = new PanelQuad[0];
+            return;
+        }
         java.util.ArrayList<PanelQuad> quads = new java.util.ArrayList<>(16);
         if (!classic) {
             buildPresetPanel(quads);

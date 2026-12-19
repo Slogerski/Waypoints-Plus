@@ -9,6 +9,7 @@ final class WaypointPresetLayout {
     private final float[][] size = new float[2][6];
     private final byte[][] state = new byte[2][6];
     private final boolean[] active = new boolean[6];
+    private boolean hasPanel;
 
     void set(int part, float x, float y, float width, float height, boolean enabled) {
         start[0][part] = x;
@@ -43,7 +44,9 @@ final class WaypointPresetLayout {
                 minimum = Math.min(minimum, start[axis][i]);
                 maximum = Math.max(maximum, start[axis][i] + size[axis][i]);
             }
-            if (!Float.isFinite(minimum)) {
+            boolean hasLinkedContent = Float.isFinite(minimum);
+            if (axis == 0) hasPanel = hasLinkedContent && (preset.background || preset.border);
+            if (!hasLinkedContent) {
                 minimum = axis == 0 ? -20 : -5;
                 maximum = axis == 0 ? 20 : 5;
             }
@@ -76,6 +79,7 @@ final class WaypointPresetLayout {
     }
 
     boolean active(int part) { return active[part]; }
+    boolean hasPanel() { return hasPanel; }
 
     float edge(int part, int edge) {
         int axis = edge / 2;
@@ -96,7 +100,7 @@ final class WaypointPresetLayout {
         double closest = 5 / zoom;
         int result = -1;
         for (int target = 0; target <= BORDER; target++) {
-            if (!active[target] || (target == BORDER && !preset.border && !preset.background)) continue;
+            if (!active[target] || (target == BORDER && !hasPanel)) continue;
             for (int edge = ownEdge / 2 * 2; edge < ownEdge / 2 * 2 + 2; edge++) {
                 if (!canAttach(preset, part, ownEdge, target, edge)) continue;
                 double distance = edgeDistance(target, edge, x, y, 3 / zoom);

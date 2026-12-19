@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -54,13 +53,10 @@ final class WaypointPresetIcon implements AutoCloseable {
         slot = SLOTS.nextClearBit(0);
         SLOTS.set(slot);
         NativeImage decoded = NativeImage.read(Base64.getDecoder().decode(preset.png));
-        DynamicTexture texture;
-        try { texture = new DynamicTexture(() -> "waypointsplus/preset-icon", decoded); }
-        catch (RuntimeException exception) { decoded.close(); throw exception; }
-        image = Identifier.fromNamespaceAndPath("waypointsplus", "dynamic/preset/" + slot);
-        try { Minecraft.getInstance().getTextureManager().register(image, texture); }
-        catch (RuntimeException exception) { texture.close(); image = null; throw exception; }
-        addImage(image);
+        Identifier id = Identifier.fromNamespaceAndPath("waypointsplus", "dynamic/preset/" + slot);
+        PresetTexture.register(Minecraft.getInstance(), id, "waypointsplus/preset-icon", decoded);
+        image = id;
+        addImage(id);
     }
 
     private void addImage(Identifier texture) {

@@ -10,7 +10,6 @@ import java.util.concurrent.TimeUnit;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import pl.slogerski.waypointsplus.fabric.remote.RemoteImagePolicy;
 
@@ -73,19 +72,12 @@ final class RemoteImageTexture implements AutoCloseable {
             return;
         }
         releaseTexture();
-        DynamicTexture texture = null;
         try {
-            texture = new DynamicTexture(() -> "waypointsplus/about-ad", image);
-            client.getTextureManager().register(textureId, texture);
+            PresetTexture.register(client, textureId, "waypointsplus/about-ad", image);
             identifier = textureId;
             width = imageWidth;
             height = imageHeight;
-        } catch (RuntimeException exception) {
-            if (texture == null) {
-                image.close();
-            } else {
-                texture.close();
-            }
+        } catch (RuntimeException ignored) {
         }
     }
 

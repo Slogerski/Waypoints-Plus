@@ -101,3 +101,5 @@ processResources {
         )
     }
 }
+
+apply from: rootProject.file("gradle/fabric-render-plan-check.gradle")

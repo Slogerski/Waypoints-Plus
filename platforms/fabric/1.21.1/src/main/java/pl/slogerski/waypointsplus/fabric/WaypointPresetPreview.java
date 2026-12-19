@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.util.Base64;
 
 final class WaypointPresetPreview implements AutoCloseable {
-    private static final Identifier PNG_TEXTURE = Identifier.of("waypointsplus", "dynamic/preset_preview");
+    private final Identifier pngTexture = Identifier.of("waypointsplus", "dynamic/preset_preview/" + java.util.UUID.randomUUID().toString().replace("-", ""));
     private final WaypointPreset preset;
     private final WaypointPresetLayout layout = new WaypointPresetLayout();
     private final TextRenderer textRenderer;
@@ -38,7 +38,7 @@ final class WaypointPresetPreview implements AutoCloseable {
                 return;
             }
             created = new NativeImageBackedTexture(image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(PNG_TEXTURE, created);
+            MinecraftClient.getInstance().getTextureManager().registerTexture(pngTexture, created);
             texture = created;
         } catch (IOException | RuntimeException exception) {
             if (created != null) created.close();
@@ -80,7 +80,7 @@ final class WaypointPresetPreview implements AutoCloseable {
     }
 
     boolean enabled(int index) {
-        return index == 5 ? preset.border || preset.background : index == 4 ? preset.icon : part(index).enabled;
+        return index == WaypointPresetLayout.BORDER ? layout().hasPanel() : index == 4 ? preset.icon : part(index).enabled;
     }
 
     Bounds bounds(int index) {
@@ -123,8 +123,10 @@ final class WaypointPresetPreview implements AutoCloseable {
         WaypointSettings settings = WaypointsPlusClient.config().settings();
         int marker = settings.markerArgb | 0xFF000000;
         int background = tintedBackground(settings.backgroundArgb, marker, settings.markerTintPercent);
-        if (preset.background) shape(context, l, t, r, b, background, preset.corners);
-        if (preset.border) frame(context, l, t, r, b, Math.max(1, Math.round(preset.borderSize)), marker, preset.corners);
+        if (layout.hasPanel()) {
+            if (preset.background) shape(context, l, t, r, b, background, preset.corners);
+            if (preset.border) frame(context, l, t, r, b, Math.max(1, Math.round(preset.borderSize)), marker, preset.corners);
+        }
         for (int i = 0; i < 4; i++) {
             WaypointPreset.TextPart part = part(i);
             if (!part.enabled) continue;
@@ -141,7 +143,7 @@ final class WaypointPresetPreview implements AutoCloseable {
             context.getMatrices().translate(layout.left(4), layout.top(4), 0);
             context.getMatrices().scale(preset.iconScale, preset.iconScale, 1);
             if (preset.pngIcon && texture != null) {
-                PresetTextures.draw(context, PNG_TEXTURE, 0, 0, 0f, 0f,
+                PresetTextures.draw(context, pngTexture, 0, 0, 0f, 0f,
                         16, 16, imageSize, imageSize, imageSize, imageSize);
             } else if (!preset.pngIcon) item.draw(context, 0, 0);
             context.getMatrices().pop();
@@ -187,9 +189,16 @@ final class WaypointPresetPreview implements AutoCloseable {
         }
     }
 
+    void drawIcon(DrawContext context, int x, int y) {
+        if (preset.pngIcon && texture != null) {
+                PresetTextures.draw(context, pngTexture, x, y, 0f, 0f,
+                        16, 16, imageSize, imageSize, imageSize, imageSize);
+        } else if (!preset.pngIcon) item.draw(context, x, y);
+    }
+
     @Override public void close() {
         if (texture == null) return;
-        MinecraftClient.getInstance().getTextureManager().destroyTexture(PNG_TEXTURE);
+        MinecraftClient.getInstance().getTextureManager().destroyTexture(pngTexture);
         texture = null;
     }
 

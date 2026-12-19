@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-final class ImportDimensionWarningScreen extends Screen {
+final class ImportDimensionWarningScreen extends WaypointScreen {
     private static final int ROWS_PER_PAGE = 3;
     private static final String OVERWORLD = "minecraft:overworld";
     private static final String NETHER = "minecraft:the_nether";
@@ -106,8 +106,8 @@ final class ImportDimensionWarningScreen extends Screen {
                 Math.max(0, Math.min(targetPage, pages - 1))));
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+    @Override public void drawScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        super.drawScreen(graphics, mouseX, mouseY, delta);
         graphics.centeredText(font, title, width / 2, 18, 0xFFD946EF);
         if (!mapping) {
             graphics.centeredText(font,
@@ -132,10 +132,10 @@ final class ImportDimensionWarningScreen extends Screen {
         }
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    @Override public void drawBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         if (pl.slogerski.waypointsplus.core.UiRenderBudget.shouldRenderBlur(this, width, height,
                 WaypointsPlusClient.config().settings().menuBackground)) {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
+            super.drawBackground(graphics, mouseX, mouseY, delta);
         }
     }
 

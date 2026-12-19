@@ -17,6 +17,7 @@ public final class LegacyGsonCompatibilityCheck {
     }
 
     public static void main(String[] args) throws java.io.IOException {
+        WaypointPersistenceCheck.run();
         Gson gson = new GsonBuilder()
                 .registerTypeAdapter(Waypoint.class, new WaypointGsonAdapter())
                 .create();
@@ -55,6 +56,9 @@ public final class LegacyGsonCompatibilityCheck {
         require("default".equals(legacySettings.defaultWaypointPreset), "Old settings must keep the original default preset");
         require(legacySettings.topDonateExpanded, "Legacy settings should expand supporters by default");
         require(!legacySettings.metersOnly, "Legacy settings should keep automatic distance units");
+        require(legacySettings.smartWaypoints, "Grouping should default to enabled");
+        require(!gson.fromJson("{\"smartWaypoints\":false}", WaypointSettings.class).smartWaypoints,
+                "Existing disabled grouping preference must be preserved");
         WaypointSettingsSnapshot originalSettings = WaypointSettingsSnapshot.capture(legacySettings);
         legacySettings.defaultWaypointPreset = WaypointPreset.SINGLE_ICON_ID;
         legacySettings.metersOnly = true;
@@ -71,6 +75,7 @@ public final class LegacyGsonCompatibilityCheck {
         require(legacySettings.metersOnly, "Restoring settings must preserve meters-only mode");
         legacySettings.resetDefaults();
         require(!legacySettings.metersOnly, "Reset must restore automatic distance units");
+        require(legacySettings.smartWaypoints, "Reset must enable grouping");
         legacySettings.defaultWaypointPreset = "invalid";
         legacySettings.sanitize();
         require("default".equals(legacySettings.defaultWaypointPreset), "Invalid preset IDs must fall back to Default");
