@@ -25,6 +25,7 @@ public final class WaypointsPlusClient implements ClientModInitializer {
     private KeyMapping quickWaypointKey;
     private KeyMapping copyCurrentPositionKey;
     private KeyMapping toggleVisibilityKey;
+    private KeyMapping toggleGroupingKey;
     private int lastPlayerX, lastPlayerY, lastPlayerZ;
     private boolean hasPlayerPosition;
     private boolean wasPlayerDead;
@@ -55,12 +56,15 @@ public final class WaypointsPlusClient implements ClientModInitializer {
                 "key.waypointsplus.copy_position", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, CATEGORY));
         toggleVisibilityKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.waypointsplus.toggle_visibility", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, CATEGORY));
+        toggleGroupingKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.waypointsplus.toggle_grouping", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, CATEGORY));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (clientStarted && !config.languageStartupComplete() && client.isGameLoadFinished()) {
                 config.readLanguageAtStartup(System.nanoTime());
             }
             WaypointHudRenderer.clearIfIdle();
             config.retryPendingWrites(client.player != null && client.level != null);
+            if (screens.showRecovery(config.backups)) return;
             if (client.player != null) {
                 var position = client.player.blockPosition();
                 lastPlayerX = position.getX();
@@ -108,12 +112,16 @@ public final class WaypointsPlusClient implements ClientModInitializer {
             while (toggleVisibilityKey.consumeClick()) {
                 if (client.player != null && client.level != null) WaypointVisibility.toggle();
             }
+            while (toggleGroupingKey.consumeClick()) {
+                if (client.player != null && client.level != null) config.toggleGrouping();
+            }
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> config.close());
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> config.ensureServerLoaded(ServerScope.current()));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             WaypointVisibility.reset();
             while (toggleVisibilityKey.consumeClick()) { }
+            while (toggleGroupingKey.consumeClick()) { }
             WaypointHudRenderer.invalidate();
             ServerScope.reset();
             config.flushPendingData();

@@ -1,5 +1,7 @@
 package pl.slogerski.waypointsplus.fabric;
 
+import pl.slogerski.waypointsplus.core.Waypoint;
+
 import java.nio.ByteBuffer;
 import java.util.Base64;
 import java.util.UUID;
@@ -178,7 +180,7 @@ final class WaypointPreset {
     boolean classicIcon() { return DEFAULT_ICON_ID.equals(id) && !customized; }
 
     boolean valid() {
-        if (id == null || !id.matches("default|[0-9a-fA-F-]{36}") || name == null || name.isBlank()
+        if (!Waypoint.validPresetId(id) || name == null || name.isBlank()
                 || name.length() > 64 || name.chars().anyMatch(Character::isISOControl)) return false;
         return WaypointPresetStore.validItemId(item) && png != null
                 && label != null && label.valid() && distance != null && distance.valid()

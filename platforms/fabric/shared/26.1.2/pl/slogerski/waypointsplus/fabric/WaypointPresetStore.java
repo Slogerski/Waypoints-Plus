@@ -10,14 +10,10 @@ import net.minecraft.resources.Identifier;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +24,7 @@ final class WaypointPresetStore {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("waypointsplus/presets.json");
     private static final int MAX_FILE_SIZE = WaypointStyleMigration.MAX_PRESET_BYTES;
-    private static final int MAX_PRESETS = 67;
+    static final int MAX_PRESETS = 67;
     private static final List<WaypointPreset> PRESETS = new ArrayList<>();
     private static final Map<String, WaypointPreset> OVERRIDES = new LinkedHashMap<>();
     private static long revision;
@@ -42,6 +38,17 @@ final class WaypointPresetStore {
     static long layoutRevision() { return layoutRevision; }
 
     static void initialize() { load(); }
+
+    static boolean reload() {
+        loaded = false;
+        writable = true;
+        PRESETS.clear();
+        OVERRIDES.clear();
+        load();
+        revision++;
+        layoutRevision++;
+        return writable;
+    }
 
     static boolean contains(String id) {
         if ("default".equals(id)) return true;
@@ -180,19 +187,16 @@ final class WaypointPresetStore {
         PRESETS.add(WaypointPreset.defaultIcon());
         PRESETS.add(WaypointPreset.singleIcon());
         PRESETS.add(WaypointPreset.designed());
-        if (!Files.exists(FILE)) return;
+        var backups = WaypointsPlusClient.config().backups;
         try {
-            WaypointStyleMigration.PresetFile data = WaypointStyleMigration.read(FILE);
-            StoredPresets stored = GSON.fromJson(data.root(), StoredPresets.class);
-            if (stored == null || stored.presets == null
-                    || stored.presets.size() > MAX_PRESETS) throw new IllegalArgumentException();
-            HashSet<String> ids = new HashSet<>();
-            for (WaypointPreset preset : stored.presets) {
-                if (preset == null || !preset.valid() || "default".equals(preset.id) || !ids.add(preset.id)) {
-                    throw new IllegalArgumentException();
-                }
-                validateImage(preset);
+            if (DataBackups.absent(FILE)) {
+                backups.absentFile(FILE);
+                return;
             }
+            WaypointStyleMigration.PresetFile data = WaypointStyleMigration.read(FILE);
+            StoredPresets stored = StoredPresets.read(data.bytes());
+            backups.accepted(FILE, data.bytes(), StoredPresets::check, stored.presets.size(),
+                    data.schema() < WaypointStyleMigration.PRESET_SCHEMA);
             PRESETS.clear();
             PRESETS.addAll(stored.presets);
             for (int i = 0; i < PRESETS.size(); i++) {
@@ -205,32 +209,10 @@ final class WaypointPresetStore {
                     PRESETS.set(i, current);
                 }
             }
-            if (!ids.contains(WaypointPreset.DEFAULT_ICON_ID)) {
-                if (PRESETS.size() >= MAX_PRESETS) throw new IllegalArgumentException();
-                PRESETS.add(WaypointPreset.defaultIcon());
-                ids.add(WaypointPreset.DEFAULT_ICON_ID);
-            }
-            if (!ids.contains(WaypointPreset.SINGLE_ICON_ID)) {
-                if (PRESETS.size() >= MAX_PRESETS) throw new IllegalArgumentException();
-                PRESETS.add(WaypointPreset.singleIcon());
-                ids.add(WaypointPreset.SINGLE_ICON_ID);
-            }
-            if (!ids.contains(WaypointPreset.DESIGNED_ID)) {
-                if (PRESETS.size() >= MAX_PRESETS) throw new IllegalArgumentException();
-                PRESETS.add(WaypointPreset.designed());
-                ids.add(WaypointPreset.DESIGNED_ID);
-            }
-            if (stored.builtInOverrides != null) {
-                if (stored.builtInOverrides.size() > 4) throw new IllegalArgumentException();
-                for (var entry : stored.builtInOverrides.entrySet()) {
-                    if ("default".equals(entry.getKey())) continue;
-                    WaypointPreset override = entry.getValue();
-                    if (!WaypointPreset.builtIn(entry.getKey()) || override == null || !entry.getKey().equals(override.id)
-                            || !override.valid()) throw new IllegalArgumentException();
-                    validateImage(override);
-                }
-                OVERRIDES.putAll(stored.builtInOverrides);
-            }
+            if (!contains(WaypointPreset.DEFAULT_ICON_ID)) PRESETS.add(WaypointPreset.defaultIcon());
+            if (!contains(WaypointPreset.SINGLE_ICON_ID)) PRESETS.add(WaypointPreset.singleIcon());
+            if (!contains(WaypointPreset.DESIGNED_ID)) PRESETS.add(WaypointPreset.designed());
+            if (stored.builtInOverrides != null) OVERRIDES.putAll(stored.builtInOverrides);
             if (data.schema() < WaypointStyleMigration.PRESET_SCHEMA && !write(PRESETS, data)) writable = false;
         } catch (IOException | RuntimeException exception) {
             OVERRIDES.clear();
@@ -239,7 +221,7 @@ final class WaypointPresetStore {
             PRESETS.add(WaypointPreset.singleIcon());
             PRESETS.add(WaypointPreset.designed());
             writable = false;
-            LoggerFactory.getLogger("waypointsplus").warn("Cannot read presets.json; writes blocked", exception);
+            backups.report(FILE, null, StoredPresets::check, exception);
         }
     }
 
@@ -264,18 +246,11 @@ final class WaypointPresetStore {
 
     private static boolean write(List<WaypointPreset> presets, Map<String, WaypointPreset> overrides,
                                  WaypointStyleMigration.PresetFile legacy) {
-        Path temporary = FILE.resolveSibling("presets-" + UUID.randomUUID() + ".tmp");
         try {
             String json = GSON.toJson(new StoredPresets(WaypointStyleMigration.PRESET_SCHEMA, presets, overrides));
             if (json.getBytes(StandardCharsets.UTF_8).length > MAX_FILE_SIZE) return false;
-            Files.createDirectories(FILE.getParent());
             if (legacy != null) WaypointStyleMigration.preserve(FILE, legacy);
-            Files.writeString(temporary, json);
-            try {
-                Files.move(temporary, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temporary, FILE, StandardCopyOption.REPLACE_EXISTING);
-            }
+            if (!WaypointsPlusClient.config().savePresets(json)) return false;
             List<WaypointPreset> saved = new ArrayList<>(presets);
             Map<String, WaypointPreset> savedOverrides = new LinkedHashMap<>(overrides);
             PRESETS.clear();
@@ -287,32 +262,17 @@ final class WaypointPresetStore {
         } catch (IOException | RuntimeException exception) {
             LoggerFactory.getLogger("waypointsplus").warn("Cannot save presets.json", exception);
             return false;
-        } finally {
-            try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+
         }
     }
 
-    private static void validateImage(WaypointPreset preset) {
+    static void validateImage(WaypointPreset preset) {
         if (preset.png.isEmpty()) return;
         try (NativeImage image = NativeImage.read(Base64.getDecoder().decode(preset.png))) {
             int size = image.getWidth();
             if (size != image.getHeight() || (size != 16 && size != 32 && size != 64)) throw new IllegalArgumentException();
         } catch (IOException exception) {
             throw new IllegalArgumentException("Invalid preset PNG", exception);
-        }
-    }
-
-    private static final class StoredPresets {
-        private int schemaVersion;
-        private List<WaypointPreset> presets;
-        private Map<String, WaypointPreset> builtInOverrides;
-
-        private StoredPresets() { }
-
-        private StoredPresets(int schemaVersion, List<WaypointPreset> presets, Map<String, WaypointPreset> overrides) {
-            this.schemaVersion = schemaVersion;
-            this.presets = presets;
-            this.builtInOverrides = overrides.isEmpty() ? null : overrides;
         }
     }
 }

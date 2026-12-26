@@ -36,6 +36,6 @@ final class QuickWaypointClipboard {
 
     private static String normalizeColor(String colorArgb) {
         String value = colorArgb == null ? "" : colorArgb.replace("#", "").toUpperCase(java.util.Locale.ROOT);
-        return value.matches("[0-9A-F]{8}") ? value : "CCDBDBD3";
+        return value.matches("[0-9A-F]{8}") ? value : "FFFF7500";
     }
 }

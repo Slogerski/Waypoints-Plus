@@ -125,6 +125,15 @@ final class WaypointLabel {
     float visualTop() { return Math.min(top, contentTop); }
     float visualRight() { return Math.max(right, contentRight); }
     float visualBottom() { return Math.max(bottom, contentBottom); }
+    boolean visiblePanel() {
+        return panels.length != 0 && (((classic || preset.border) && (marker >>> 24) != 0)
+                || ((classic || preset.background) && (background >>> 24) != 0));
+    }
+    boolean roundedPanel() { return classic || preset.corners; }
+    float panelLeft() { return left; }
+    float panelTop() { return top; }
+    float panelRight() { return right; }
+    float panelBottom() { return bottom; }
     float iconX() { return classic ? left - 20 : layout.left(4); }
     float iconY() { return classic ? (top + bottom - 16) / 2 - (preset != null ? 1 : 0) : layout.top(4); }
 

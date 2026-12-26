@@ -10,7 +10,9 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 final class WaypointSaveQueue {
     record Snapshot(String serverKey, List<Waypoint> waypoints) {
@@ -25,11 +27,20 @@ final class WaypointSaveQueue {
         return thread;
     });
     private final BiPredicate<Path, List<Waypoint>> writer;
+    private final Predicate<Path> conflicted;
     private final Map<Path, Snapshot> pending = new LinkedHashMap<>();
+    private final Map<Path, Retry> retries = new LinkedHashMap<>();
+    private record Retry(int delay, long due) { }
     private final Map<Path, CompletableFuture<Boolean>> running = new LinkedHashMap<>();
+    private CompletableFuture<Void> backupTask;
 
     WaypointSaveQueue(BiPredicate<Path, List<Waypoint>> writer) {
+        this(writer, file -> false);
+    }
+
+    WaypointSaveQueue(BiPredicate<Path, List<Waypoint>> writer, Predicate<Path> conflicted) {
         this.writer = writer;
+        this.conflicted = conflicted;
     }
 
     synchronized Snapshot latest(Path file) {
@@ -39,6 +50,7 @@ final class WaypointSaveQueue {
     synchronized CompletableFuture<Boolean> save(Path file, String serverKey, List<Waypoint> values) {
         if (worker.isShutdown()) return CompletableFuture.completedFuture(writer.test(file, values));
         pending.put(file, new Snapshot(serverKey, values));
+        retries.remove(file);
         return schedule(file);
     }
 
@@ -58,26 +70,40 @@ final class WaypointSaveQueue {
             }
             synchronized (this) {
                 if (pending.get(file) != snapshot) continue;
-                if (written) pending.remove(file);
+                if (written || conflicted.test(file)) {
+                    pending.remove(file);
+                    retries.remove(file);
+                } else {
+                    Retry last = retries.get(file);
+                    int delay = last == null ? 1 : Math.min(60, last.delay * 2);
+                    retries.put(file, new Retry(delay, System.nanoTime() + TimeUnit.SECONDS.toNanos(delay)));
+                }
                 running.remove(file);
                 return written;
             }
         }
     }
 
-    synchronized void retry() {
+    synchronized void retry(long now) {
         if (worker.isShutdown()) return;
-        for (Path file : pending.keySet()) schedule(file);
+        for (var entry : retries.entrySet()) {
+            if (now - entry.getValue().due >= 0) schedule(entry.getKey());
+        }
+    }
+
+    synchronized void retryBackups(DataBackups backups) {
+        if (worker.isShutdown() || backupTask != null && !backupTask.isDone()) return;
+        backupTask = CompletableFuture.runAsync(() -> backups.retry(false), worker);
     }
 
     boolean flush() {
-        CompletableFuture<?>[] tasks;
+        CompletableFuture<Void> barrier;
         synchronized (this) {
-            if (pending.isEmpty()) return true;
-            retry();
-            tasks = running.values().toArray(CompletableFuture<?>[]::new);
+            if (worker.isShutdown()) return pending.isEmpty();
+            for (Path file : pending.keySet()) schedule(file);
+            barrier = CompletableFuture.runAsync(() -> { }, worker);
         }
-        CompletableFuture.allOf(tasks).join();
+        barrier.join();
         synchronized (this) {
             return pending.isEmpty();
         }

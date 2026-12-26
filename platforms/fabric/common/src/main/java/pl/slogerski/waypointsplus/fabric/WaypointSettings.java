@@ -1,11 +1,13 @@
 package pl.slogerski.waypointsplus.fabric;
 
+import pl.slogerski.waypointsplus.core.Waypoint;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 final class WaypointSettings {
-    int schemaVersion = 1;
+    int schemaVersion = SchemaVersion.SETTINGS;
     boolean enabled = true;
     boolean background = true;
     boolean showCoordinates = false;
@@ -20,10 +22,16 @@ final class WaypointSettings {
     boolean crossDimensionWaypoints = true;
     boolean smartWaypoints = true;
     int smartDistance = 250;
+    ShaderMode shaderMode = ShaderMode.AUTO;
+    boolean waypointGlow = true;
+    boolean laserGlow = true;
+    int glowIntensity = 50;
+    int glowRadius = 3;
+    int glowDistance = 250;
     boolean topDonateExpanded = true;
     String language = "en";
     float scale = 1.15f;
-    int markerArgb = 0xCCDBDBD3;
+    int markerArgb = 0xFFFF7500;
     int textArgb = 0xFFE0E0E0;
     boolean matchTextToBorder = true;
     int backgroundArgb = 0xE01C1C1C;
@@ -31,7 +39,7 @@ final class WaypointSettings {
     List<String> waypointColorHistory = new ArrayList<>();
 
     void resetDefaults() {
-        schemaVersion = 1;
+        schemaVersion = SchemaVersion.SETTINGS;
         enabled = true;
         background = true;
         showCoordinates = false;
@@ -43,9 +51,10 @@ final class WaypointSettings {
         crossDimensionWaypoints = true;
         smartWaypoints = true;
         smartDistance = 250;
+        resetShaders();
         language = "en";
         scale = 1.15f;
-        markerArgb = 0xCCDBDBD3;
+        markerArgb = 0xFFFF7500;
         textArgb = 0xFFE0E0E0;
         matchTextToBorder = true;
         backgroundArgb = 0xE01C1C1C;
@@ -53,13 +62,17 @@ final class WaypointSettings {
     }
 
     void sanitize() {
-        if (schemaVersion <= 0) schemaVersion = 1;
-        if (defaultWaypointPreset == null || !defaultWaypointPreset.matches("default|[0-9a-fA-F-]{36}")) {
+        if (schemaVersion <= 0) schemaVersion = SchemaVersion.SETTINGS;
+        if (!Waypoint.validPresetId(defaultWaypointPreset)) {
             defaultWaypointPreset = "default";
         }
         scale = Math.max(0.25f, Math.min(4.0f, scale));
         markerTintPercent = Math.max(0, Math.min(100, markerTintPercent));
         if (smartDistance < 1 || smartDistance > 100000) smartDistance = 250;
+        if (shaderMode == null) shaderMode = ShaderMode.AUTO;
+        glowIntensity = Math.max(0, Math.min(100, glowIntensity));
+        glowRadius = Math.max(1, Math.min(12, glowRadius));
+        glowDistance = Math.max(1, Math.min(1000, glowDistance));
         if (!"pl".equals(language)) language = "en";
         if (waypointColorHistory == null) waypointColorHistory = new ArrayList<>();
         List<String> sanitizedColors = new ArrayList<>();
@@ -80,4 +93,14 @@ final class WaypointSettings {
         waypointColorHistory.add(0, normalized);
         if (waypointColorHistory.size() > 8) waypointColorHistory = new ArrayList<>(waypointColorHistory.subList(0, 8));
     }
+
+    void resetShaders() {
+        shaderMode = ShaderMode.AUTO;
+        waypointGlow = laserGlow = true;
+        glowIntensity = 50;
+        glowRadius = 3;
+        glowDistance = 250;
+    }
+
+    enum ShaderMode { AUTO, OVERLAY, INTEGRATED }
 }

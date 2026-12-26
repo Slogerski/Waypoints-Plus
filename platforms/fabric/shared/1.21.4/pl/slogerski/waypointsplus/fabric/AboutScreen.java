@@ -131,7 +131,7 @@ final class AboutScreen extends Screen {
                 this, width, height, WaypointsPlusClient.config().settings().menuBackground)) {
             super.renderBackground(context, mouseX, mouseY, delta);
         }
-        GuiPalette.panel(context, left, top, left + 300, top + 238);
+        GuiPalette.panelOutline(context, left, top, left + 300, top + 238);
         int avatarX = left + 11, avatarY = top + 35;
         if (!drawImage(context, avatarTexture, avatarX, avatarY, 70, 94)) {
             GuiPalette.input(context, avatarX, avatarY, 70, 94);

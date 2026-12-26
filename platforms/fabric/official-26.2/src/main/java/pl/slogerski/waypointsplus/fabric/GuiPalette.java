@@ -1,6 +1,7 @@
 package pl.slogerski.waypointsplus.fabric;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import pl.slogerski.waypointsplus.core.TextInputBackground;
 
 final class GuiPalette {
     private static final int PANEL_FILL_START = 0xCF292929;
@@ -23,6 +24,10 @@ final class GuiPalette {
                 PANEL_FILL_START, PANEL_FILL_END, 180.0, border, border, 180.0);
     }
 
+    static void panelOutline(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom) {
+        outline(graphics, left, top, right, bottom, PANEL_BORDER, PANEL_BORDER, 180.0);
+    }
+
     static void input(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
         gradientPanel(graphics, x, y, x + width, y + height,
                 INPUT_FILL_START, INPUT_FILL_END, 170.0,
@@ -32,6 +37,16 @@ final class GuiPalette {
     static void input(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int border) {
         gradientPanel(graphics, x, y, x + width, y + height,
                 INPUT_FILL_START, INPUT_FILL_END, 170.0, border, border, 90.0);
+    }
+
+    static void textInput(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
+        TextInputBackground.draw(graphics, x, y, width, height, GuiGraphicsExtractor::fill);
+        inputOutline(graphics, x, y, x + width, y + height);
+    }
+
+    static void textInput(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int border) {
+        TextInputBackground.draw(graphics, x, y, width, height, GuiGraphicsExtractor::fill);
+        outline(graphics, x, y, x + width, y + height, border, border, 90.0);
     }
 
     static void inputOutline(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom) {

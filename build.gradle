@@ -190,7 +190,7 @@ tasks.register("assembleModrinthArtifacts", Sync) {
 
     activeVersionSpecs.each { spec ->
         from(project(":${spec.project}").layout.buildDirectory.dir("libs")) {
-            include("*-${mod_version}.jar")
+            include("waypoints-plus-mc${spec.id}-fabric-${mod_version}.jar")
             exclude("*-dev.jar", "*-sources.jar")
         }
     }

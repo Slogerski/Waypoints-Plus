@@ -31,6 +31,8 @@ final class WaypointHudRenderer {
     private WaypointHudRenderer() { }
 
     static void register() {
+        IrisSupport.initialize();
+        ShaderProjection.initialize();
         WaypointOverlayRenderer.register();
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {
@@ -53,6 +55,7 @@ final class WaypointHudRenderer {
     }
 
     private static void clearCache() {
+        ShaderFrame.clear();
         PLAN.clear();
     }
 
@@ -78,6 +81,8 @@ final class WaypointHudRenderer {
         String profile = store.activeProfile(serverKey);
         PLAN.prepare(store, serverKey, profile, dimension, settings.crossDimensionWaypoints);
         if (PLAN.waypoints.isEmpty()) return;
+        boolean shaders = IrisSupport.active();
+        if (shaders && IrisSupport.shadowPass()) return;
         Camera camera = gameRenderer.mainCamera();
         Vec3 cameraPos = camera.position();
         int bottomY = settings.laserEnabled ? minecraft.level.getMinY() : 0;
@@ -85,7 +90,7 @@ final class WaypointHudRenderer {
         LaserVisibility laserView = settings.laserEnabled
                 ? LaserVisibility.fromCamera(camera.yRot(), camera.xRot(), cameraPos.x, cameraPos.y, cameraPos.z,
                         bottomY, topY) : null;
-        if (laserView != null) {
+        if (!shaders && laserView != null) {
             for (PreparedWaypoint prepared : PLAN.waypoints) {
                 DisplayTarget target = prepared.target;
                 if (laserView.isPotentiallyVisible(target.x, target.z)) {
@@ -100,9 +105,33 @@ final class WaypointHudRenderer {
         int maxStackIcons = PLAN.layout(settings, matrices.last().pose(), camera.rotation(), false,
                 cameraPos.x, cameraPos.y, cameraPos.z,
                 minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ());
+        if (shaders) ShaderNativeBeams.draw(PLAN, matrices, buffers, cameraPos, laserView, settings, bottomY, topY);
+        if (shaders && settings.shaderMode != WaypointSettings.ShaderMode.INTEGRATED) {
+            ShaderFrame.defer(minecraft.level, () -> minecraft.level, cameraState.projectionMatrix, cameraState.viewRotationMatrix,
+                    ShaderProjection::render, LIFECYCLE, CLEAR_CACHE,
+                    null,
+                    () -> ShaderNativeQueue.render(minecraft, queue -> drawMarkers(minecraft, queue, settings, maxStackIcons, true)));
+            return;
+        }
+        drawMarkers(minecraft, buffers, settings, maxStackIcons, shaders);
+    }
+
+    private static void drawMarkers(Minecraft minecraft, SubmitNodeCollector buffers, WaypointSettings settings,
+                                    int maxStackIcons, boolean shaders) {
+        if (shaders && settings.waypointGlow && settings.glowIntensity > 0) {
+            var glowQueue = buffers.order(0);
+            var layer = RenderTypes.textSeeThrough(ShaderNativeBeams.WHITE);
+            ShaderGlow.draw(PLAN, settings, (label, color, radius) -> {
+                PoseStack pose = new PoseStack();
+                pose.last().pose().set(label.matrix);
+                ShaderGlow.Shape shape = ShaderGlow.shape(label);
+                WaypointOverlayRenderer.submit(glowQueue, pose.last().copy(), layer,
+                        (entry, vertices) -> WaypointGlow.marker(vertices, entry.pose(), shape, color, radius));
+            });
+        }
         var panelQueue = buffers.order(WaypointIconStack.PANEL_ORDER);
         var textQueue = buffers.order(WaypointIconStack.TEXT_ORDER);
-        for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawPanel(minecraft.font, panelQueue);
+        for (PreparedWaypoint prepared : PLAN.classic) prepared.renderLabel().drawPanel(minecraft.font, panelQueue);
         for (PresetBatch batch : PLAN.presets.values()) {
             for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawPanel(minecraft.font, panelQueue);
         }
@@ -114,7 +143,7 @@ final class WaypointHudRenderer {
                 break;
             }
         }
-        for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawText(textQueue);
+        for (PreparedWaypoint prepared : PLAN.classic) prepared.renderLabel().drawText(textQueue);
         for (PresetBatch batch : PLAN.presets.values()) {
             for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawText(textQueue);
         }

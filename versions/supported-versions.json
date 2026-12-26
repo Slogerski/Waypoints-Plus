@@ -186,16 +186,16 @@
       "status": "active"
     },
     {
-      "id": "26.4",
-      "project": "fabric-26.4",
-      "directory": "platforms/fabric/26.4",
-      "gameVersions": ["26.4"],
+      "id": "26.4-26.4.1",
+      "project": "fabric-26.4.1",
+      "directory": "platforms/fabric/26.4.1",
+      "gameVersions": ["26.4", "26.4.1"],
       "minecraft": "26.4",
       "java": 25,
       "fabricLoader": "0.20.1",
       "mappingType": "official",
-      "fabricApi": "0.169.2+26.4",
-      "modMenu": "22.0.0-beta.2",
+      "fabricApi": "0.170.0+26.4.1",
+      "modMenu": "22.0.0-rc.3",
       "artifactTask": "jar",
       "status": "active"
     }

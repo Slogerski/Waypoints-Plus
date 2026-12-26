@@ -286,7 +286,7 @@ abstract class WaypointFormScreen extends Screen {
     }
 
     private void drawField(DrawContext context, int x, int y, int width, int height) {
-        GuiPalette.input(context, x, y, width, height, borderColor());
+        GuiPalette.textInput(context, x, y, width, height, borderColor());
     }
 
     private int borderColor() {

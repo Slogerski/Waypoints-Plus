@@ -57,6 +57,23 @@ public final class LegacyGsonCompatibilityCheck {
         require(legacySettings.topDonateExpanded, "Legacy settings should expand supporters by default");
         require(!legacySettings.metersOnly, "Legacy settings should keep automatic distance units");
         require(legacySettings.smartWaypoints, "Grouping should default to enabled");
+        require(legacySettings.markerArgb == 0xFFFF7500, "Missing marker color must use the new default");
+        for (int color : new int[]{0xCCDBDBD3, 0xFFC72424}) {
+            WaypointSettings savedColor = gson.fromJson("{\"markerArgb\":" + color + "}", WaypointSettings.class);
+            savedColor.sanitize();
+            require(savedColor.markerArgb == color, "Saved marker colors must not be overwritten");
+        }
+        require(legacySettings.shaderMode == WaypointSettings.ShaderMode.AUTO && legacySettings.waypointGlow
+                && legacySettings.laserGlow && legacySettings.glowIntensity == 50 && legacySettings.glowRadius == 3
+                && legacySettings.glowDistance == 250, "Legacy shader settings defaults");
+        WaypointSettings explicitShaders = gson.fromJson("""
+                {"shaderMode":"INTEGRATED","waypointGlow":false,"laserGlow":false,"glowIntensity":25,"glowDistance":100}
+                """, WaypointSettings.class);
+        explicitShaders.sanitize();
+        require(explicitShaders.shaderMode == WaypointSettings.ShaderMode.INTEGRATED
+                && !explicitShaders.waypointGlow && !explicitShaders.laserGlow
+                && explicitShaders.glowIntensity == 25 && explicitShaders.glowDistance == 100,
+                "Saved shader choices must not be overwritten by new defaults");
         require(!gson.fromJson("{\"smartWaypoints\":false}", WaypointSettings.class).smartWaypoints,
                 "Existing disabled grouping preference must be preserved");
         WaypointSettingsSnapshot originalSettings = WaypointSettingsSnapshot.capture(legacySettings);
@@ -76,6 +93,8 @@ public final class LegacyGsonCompatibilityCheck {
         legacySettings.resetDefaults();
         require(!legacySettings.metersOnly, "Reset must restore automatic distance units");
         require(legacySettings.smartWaypoints, "Reset must enable grouping");
+        require(legacySettings.markerArgb == 0xFFFF7500, "Reset must restore the new marker color");
+        verifyShaderSettings(gson, legacySettings);
         legacySettings.defaultWaypointPreset = "invalid";
         legacySettings.sanitize();
         require("default".equals(legacySettings.defaultWaypointPreset), "Invalid preset IDs must fall back to Default");
@@ -95,6 +114,33 @@ public final class LegacyGsonCompatibilityCheck {
         WaypointDistanceTextCheck.run();
         verifySessionVisibility(gson, legacySettings);
         pl.slogerski.waypointsplus.fabric.remote.RemoteContentCompatibilityCheck.run();
+    }
+
+    private static void verifyShaderSettings(Gson gson, WaypointSettings settings) {
+        WaypointSettingsSnapshot original = WaypointSettingsSnapshot.capture(settings);
+        settings.shaderMode = WaypointSettings.ShaderMode.INTEGRATED;
+        settings.waypointGlow = true;
+        settings.laserGlow = true;
+        settings.glowIntensity = 80;
+        settings.glowRadius = 8;
+        settings.glowDistance = 600;
+        WaypointSettingsSnapshot changed = WaypointSettingsSnapshot.capture(settings);
+        require(!original.equals(changed), "Shader preferences must count as unsaved changes");
+        WaypointSettings loaded = gson.fromJson(gson.toJson(settings), WaypointSettings.class);
+        loaded.sanitize();
+        require(changed.equals(WaypointSettingsSnapshot.capture(loaded)), "Shader settings JSON round trip");
+        original.restore(settings);
+        require(original.equals(WaypointSettingsSnapshot.capture(settings)), "Shader settings discard");
+        loaded.shaderMode = null;
+        loaded.glowIntensity = -1;
+        loaded.glowRadius = Integer.MAX_VALUE;
+        loaded.glowDistance = -100;
+        loaded.sanitize();
+        require(loaded.shaderMode == WaypointSettings.ShaderMode.AUTO && loaded.glowIntensity == 0
+                && loaded.glowRadius == 12 && loaded.glowDistance == 1, "Invalid shader settings must be bounded");
+        loaded.resetDefaults();
+        require(loaded.waypointGlow && loaded.laserGlow && loaded.glowIntensity == 50
+                && loaded.glowRadius == 3 && loaded.glowDistance == 250, "Shader settings reset");
     }
 
     private static void verifyPresetImport(Waypoint waypoint) {

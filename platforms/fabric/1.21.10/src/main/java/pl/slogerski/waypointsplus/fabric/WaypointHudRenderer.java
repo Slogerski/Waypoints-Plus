@@ -34,6 +34,9 @@ final class WaypointHudRenderer {
     private WaypointHudRenderer() { }
 
     static void register() {
+        IrisSupport.initialize();
+        ShaderProjection.initialize();
+        ShaderQueue.initialize();
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {
                     @Override public Identifier getFabricId() {
@@ -56,6 +59,7 @@ final class WaypointHudRenderer {
     }
 
     private static void clearCache() {
+        ShaderFrame.clear();
         PLAN.clear();
     }
 
@@ -80,6 +84,8 @@ final class WaypointHudRenderer {
         String profile = store.activeProfile(serverKey);
         PLAN.prepare(store, serverKey, profile, dimension, settings.crossDimensionWaypoints);
         if (PLAN.waypoints.isEmpty()) return;
+        boolean shaders = IrisSupport.active();
+        if (shaders && IrisSupport.shadowPass()) return;
         Camera camera = context.gameRenderer().getCamera();
         Vec3d cameraPos = camera.getCameraPos();
         OrderedRenderCommandQueue buffers = context.commandQueue();
@@ -88,7 +94,7 @@ final class WaypointHudRenderer {
         LaserVisibility laserView = settings.laserEnabled
                 ? LaserVisibility.fromCamera(camera.getYaw(), camera.getPitch(), cameraPos.x, cameraPos.y, cameraPos.z,
                         bottomY, topY) : null;
-        if (laserView != null) {
+        if (!shaders && laserView != null) {
             for (PreparedWaypoint prepared : PLAN.waypoints) {
                 DisplayTarget target = prepared.target;
                 if (laserView.isPotentiallyVisible(target.x, target.z)) {
@@ -98,15 +104,43 @@ final class WaypointHudRenderer {
             }
         }
         float fov = client.gameRenderer.getFov(camera, client.getRenderTickCounter().getTickProgress(true), true);
-        PLAN.projection.begin(client.gameRenderer.getBasicProjectionMatrix(fov), RenderSystem.getModelViewMatrix(),
+        Matrix4f projection = client.gameRenderer.getBasicProjectionMatrix(fov);
+        PLAN.projection.begin(projection, RenderSystem.getModelViewMatrix(),
                 client.getWindow().getScaledWidth(), client.getWindow().getScaledHeight());
         int maxStackIcons = PLAN.layout(settings, matrices.peek().getPositionMatrix(), camera.getRotation(), false,
                 cameraPos.x, cameraPos.y, cameraPos.z,
                 client.player.getX(), client.player.getY(), client.player.getZ());
-        TEXT_SHADERS.beginFrame();
+        boolean overlay = shaders && settings.shaderMode != WaypointSettings.ShaderMode.INTEGRATED;
+        if (overlay) {
+            MatrixStack beamMatrices = new MatrixStack();
+            beamMatrices.peek().getPositionMatrix().set(matrices.peek().getPositionMatrix());
+            ShaderFrame.defer(client.world, () -> client.world, ShaderFrame.worldProjection(projection), RenderSystem.getModelViewMatrix(),
+                    ShaderProjection::render, LIFECYCLE, CLEAR_CACHE,
+                    laserView == null ? null : () -> ShaderQueue.render(client, queue -> ShaderQueuedBeams.draw(PLAN, beamMatrices, queue,
+                            cameraPos, laserView, settings, bottomY, topY, true, RenderLayer::getBeaconBeam)),
+                    () -> ShaderQueue.render(client, queue -> drawMarkers(client, queue, settings, maxStackIcons, true, true)));
+            return;
+        }
+        if (shaders) ShaderQueuedBeams.draw(PLAN, matrices, buffers, cameraPos, laserView, settings, bottomY, topY, false, RenderLayer::getBeaconBeam);
+        drawMarkers(client, buffers, settings, maxStackIcons, shaders, false);
+    }
+
+    private static void drawMarkers(MinecraftClient client, OrderedRenderCommandQueue buffers, WaypointSettings settings,
+                                    int maxStackIcons, boolean shaders, boolean overlay) {
+        TEXT_SHADERS.beginFrame(overlay);
+        if (shaders && settings.waypointGlow && settings.glowIntensity > 0) {
+            var glowQueue = buffers.getBatchingQueue(0);
+            ShaderGlow.draw(PLAN, settings, (label, color, radius) -> {
+                MatrixStack pose = new MatrixStack();
+                pose.peek().getPositionMatrix().set(label.matrix);
+                ShaderGlow.Shape shape = ShaderGlow.shape(label);
+                glowQueue.submitCustom(pose, RenderLayer.getTextBackgroundSeeThrough(),
+                        (entry, vertices) -> WaypointGlow.marker(vertices, entry.getPositionMatrix(), shape, color, radius));
+            });
+        }
         var panelQueue = buffers.getBatchingQueue(WaypointIconStack.PANEL_ORDER);
         var textQueue = buffers.getBatchingQueue(WaypointIconStack.TEXT_ORDER);
-        for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawPanel(panelQueue);
+        for (PreparedWaypoint prepared : PLAN.classic) prepared.renderLabel().drawPanel(panelQueue);
         for (PresetBatch batch : PLAN.presets.values()) {
             for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawPanel(panelQueue);
         }
@@ -118,7 +152,7 @@ final class WaypointHudRenderer {
                 break;
             }
         }
-        for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawText(client.textRenderer, TEXT_SHADERS, textQueue);
+        for (PreparedWaypoint prepared : PLAN.classic) prepared.renderLabel().drawText(client.textRenderer, TEXT_SHADERS, textQueue);
         for (PresetBatch batch : PLAN.presets.values()) {
             for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawText(client.textRenderer, TEXT_SHADERS, textQueue);
         }

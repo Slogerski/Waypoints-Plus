@@ -195,7 +195,7 @@ final class WaypointSettingsScreen extends Screen {
         renderBackground(matrices);
         DrawContext context = new DrawContext(matrices);
         int bottom = virtualProfile ? top + 150 : top + 250;
-        GuiPalette.panel(context, left, top, left + 300, bottom);
+        GuiPalette.panelOutline(context, left, top, left + 300, bottom);
         if (hasTopDonatePanelSpace()) drawTopDonate(context);
         super.render(matrices, mouseX, mouseY, delta);
         matrices.push();

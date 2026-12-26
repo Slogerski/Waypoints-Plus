@@ -152,7 +152,7 @@ final class AboutScreen extends WaypointScreen {
     @Override
     public void drawScreen(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        GuiPalette.panel(graphics, left, top, left + 300, top + 238);
+        GuiPalette.panelOutline(graphics, left, top, left + 300, top + 238);
         int avatarX = left + 11, avatarY = top + 35;
         if (!drawImage(graphics, avatarTexture, avatarX, avatarY, 70, 94)) {
             GuiPalette.input(graphics, avatarX, avatarY, 70, 94);

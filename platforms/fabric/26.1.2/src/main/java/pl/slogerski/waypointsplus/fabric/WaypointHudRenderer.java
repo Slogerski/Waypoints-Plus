@@ -35,6 +35,9 @@ final class WaypointHudRenderer {
     private WaypointHudRenderer() { }
 
     static void register() {
+        IrisSupport.initialize();
+        ShaderProjection.initialize();
+        ShaderBuffers.initialize();
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {
                     @Override public Identifier getFabricId() {
@@ -51,12 +54,18 @@ final class WaypointHudRenderer {
             WaypointConfigStore store = WaypointsPlusClient.config();
             WaypointSettings settings = store.settings();
             if (!settings.enabled || !settings.laserEnabled) return;
+            boolean shaders = IrisSupport.active();
+            if (shaders && IrisSupport.shadowPass()) return;
             String server = ServerScope.current();
             PLAN.prepare(store, server, store.activeProfile(server), minecraft.level.dimension().identifier().toString(), settings.crossDimensionWaypoints);
             Camera camera = minecraft.gameRenderer.getMainCamera();
             Vec3 position = camera.position();
             int bottom = minecraft.level.getMinY(), top = bottom + minecraft.level.getHeight();
             LaserVisibility view = LaserVisibility.fromCamera(camera.yRot(), camera.xRot(), position.x, position.y, position.z, bottom, top);
+            if (shaders) {
+                ShaderNativeBeams.draw(PLAN, context.poseStack(), context.submitNodeCollector(), position, view, settings, bottom, top);
+                return;
+            }
             for (PreparedWaypoint waypoint : PLAN.waypoints) if (view.isPotentiallyVisible(waypoint.target.x, waypoint.target.z)) {
                 drawLaser(context.poseStack(), context.submitNodeCollector(), position, waypoint.target,
                         waypoint.label.marker(settings.markerArgb), bottom, top);
@@ -74,6 +83,7 @@ final class WaypointHudRenderer {
     }
 
     private static void clearCache() {
+        ShaderFrame.clear();
         PLAN.clear();
     }
 
@@ -98,6 +108,8 @@ final class WaypointHudRenderer {
         String profile = store.activeProfile(serverKey);
         PLAN.prepare(store, serverKey, profile, dimension, settings.crossDimensionWaypoints);
         if (PLAN.waypoints.isEmpty()) return;
+        boolean shaders = IrisSupport.active();
+        if (shaders && IrisSupport.shadowPass()) return;
         Camera camera = minecraft.gameRenderer.getMainCamera();
         Vec3 cameraPos = camera.position();
         net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers = context.bufferSource();
@@ -107,7 +119,25 @@ final class WaypointHudRenderer {
                 cameraPos.x, cameraPos.y, cameraPos.z,
                 minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ());
 
-        for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawPanel(buffers);
+        if (shaders && settings.shaderMode != WaypointSettings.ShaderMode.INTEGRATED) {
+            var cameraState = minecraft.gameRenderer.getGameRenderState().levelRenderState.cameraRenderState;
+            ShaderFrame.defer(minecraft.level, () -> minecraft.level, cameraState.projectionMatrix, cameraState.viewRotationMatrix,
+                    ShaderProjection::render, LIFECYCLE, CLEAR_CACHE,
+                    null,
+                    () -> drawMarkers(minecraft, ShaderBuffers.buffers(), settings, maxStackIcons, true));
+            return;
+        }
+        drawMarkers(minecraft, buffers, settings, maxStackIcons, shaders);
+    }
+
+    private static void drawMarkers(Minecraft minecraft, MultiBufferSource.BufferSource buffers, WaypointSettings settings,
+                                    int maxStackIcons, boolean shaders) {
+        if (shaders && settings.waypointGlow && settings.glowIntensity > 0) {
+            var layer = RenderTypes.textSeeThrough(ShaderNativeBeams.WHITE);
+            ShaderGlow.draw(PLAN, settings, (label, color, radius) -> WaypointGlow.marker(buffers.getBuffer(layer), label, color, radius));
+            buffers.endBatch(layer);
+        }
+        for (PreparedWaypoint prepared : PLAN.classic) prepared.renderLabel().drawPanel(buffers);
         for (PresetBatch batch : PLAN.presets.values()) {
             for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawPanel(buffers);
         }
@@ -120,7 +150,7 @@ final class WaypointHudRenderer {
                 break;
             }
         }
-        for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawText(minecraft.font, textBuffers);
+        for (PreparedWaypoint prepared : PLAN.classic) prepared.renderLabel().drawText(minecraft.font, textBuffers);
         for (PresetBatch batch : PLAN.presets.values()) {
             for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawText(minecraft.font, textBuffers);
         }

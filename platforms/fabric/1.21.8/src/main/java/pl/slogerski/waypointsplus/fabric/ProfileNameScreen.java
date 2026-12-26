@@ -65,7 +65,7 @@ final class ProfileNameScreen extends Screen {
             super.renderBackground(context, mouseX, mouseY, delta);
         }
         GuiPalette.panel(context, left, top, left + 280, top + 122);
-        GuiPalette.input(context, left + 10, top + 43, 260, 24);
+        GuiPalette.textInput(context, left + 10, top + 43, 260, 24);
         super.render(context, mouseX, mouseY, delta);
         WaypointSettingsScreen.drawLargeTitle(context, textRenderer, title, width / 2.0f, top + 12.0f);
         context.drawTextWithShadow(textRenderer, UiText.get("Profile Name", "Nazwa profilu"), left + 10, top + 31, 0xFFD9E2F0);

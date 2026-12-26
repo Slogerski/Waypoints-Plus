@@ -180,7 +180,7 @@ final class PresetItemScreen extends ScaledScreen {
 
     @Override protected void extractContent(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         GuiPalette.panel(context, left, top, left + 320, top + 268);
-        GuiPalette.input(context, left + 10, top + 49, 300, 18);
+        GuiPalette.textInput(context, left + 10, top + 49, 300, 18);
         super.extractContent(context, mouseX, mouseY, delta);
         if (showIcons) iconGrid.draw(context, mouseX, mouseY);
         for (int i = 0; i < filtered.size(); i++) {

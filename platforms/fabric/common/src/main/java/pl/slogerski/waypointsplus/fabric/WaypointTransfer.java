@@ -14,17 +14,24 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 final class WaypointTransfer {
     private static final int MAX_WAYPOINTS = 10_000;
     private static final int MAX_IMPORT_CHARS = 4 * 1024 * 1024;
     private static final int MAX_JSON_DEPTH = 64;
     private static final int MAX_DIMENSION_LENGTH = 256;
+    private static final Pattern DIMENSION = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+    private static final Pattern COLOR = Pattern.compile("[0-9A-F]{8}");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private WaypointTransfer() { }
 
     static String exportText(List<Waypoint> waypoints) {
+        return GSON.toJson(exportJson(waypoints));
+    }
+
+    static JsonObject exportJson(List<Waypoint> waypoints) {
         JsonObject root = new JsonObject();
         root.addProperty("format", "waypointsplus");
         root.addProperty("schemaVersion", 1);
@@ -40,10 +47,14 @@ final class WaypointTransfer {
             values.add(value);
         }
         root.add("waypoints", values);
-        return GSON.toJson(root);
+        return root;
     }
 
     static List<Entry> importText(String text) {
+        return entries(parse(text));
+    }
+
+    static JsonObject parse(String text) {
         String input = text == null ? "" : text.trim();
         if (input.isEmpty() || input.length() > MAX_IMPORT_CHARS || hasExcessiveNesting(input)) {
             throw new IllegalArgumentException("Invalid input size");
@@ -56,6 +67,10 @@ final class WaypointTransfer {
                 || !root.has("waypoints") || !root.get("waypoints").isJsonArray()) {
             throw new IllegalArgumentException("Unsupported format");
         }
+        return root;
+    }
+
+    static List<Entry> entries(JsonObject root) {
         JsonArray values = root.getAsJsonArray("waypoints");
         if (values.isEmpty() || values.size() > MAX_WAYPOINTS) throw new IllegalArgumentException("Invalid size");
         List<Entry> entries = new ArrayList<>(values.size());
@@ -67,8 +82,8 @@ final class WaypointTransfer {
             String color = string(value, "color").replace("#", "").toUpperCase(Locale.ROOT);
             if (name.isEmpty() || name.length() > 128 || containsControlCharacter(name)
                     || dimension.length() > MAX_DIMENSION_LENGTH
-                    || !dimension.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
-                    || !color.matches("[0-9A-F]{8}")) {
+                    || !DIMENSION.matcher(dimension).matches()
+                    || !COLOR.matcher(color).matches()) {
                 throw new IllegalArgumentException("Invalid waypoint values");
             }
             entries.add(new Entry(name, integer(value, "x"), integer(value, "y"), integer(value, "z"),
@@ -130,15 +145,21 @@ final class WaypointTransfer {
     }
 
     private static String string(JsonObject object, String name) {
-        if (!object.has(name) || !object.get(name).isJsonPrimitive()) throw new IllegalArgumentException("Missing " + name);
-        return object.get(name).getAsString();
+        JsonElement value = object.get(name);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("Invalid " + name);
+        }
+        return value.getAsString();
     }
 
     private static int integer(JsonObject object, String name) {
-        if (!object.has(name) || !object.get(name).isJsonPrimitive()) throw new IllegalArgumentException("Missing " + name);
+        JsonElement value = object.get(name);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("Invalid " + name);
+        }
         try {
-            return object.get(name).getAsInt();
-        } catch (RuntimeException exception) {
+            return value.getAsBigDecimal().intValueExact();
+        } catch (ArithmeticException | NumberFormatException exception) {
             throw new IllegalArgumentException("Invalid " + name, exception);
         }
     }

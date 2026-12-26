@@ -64,7 +64,7 @@ final class ProfileNameScreen extends Screen {
         renderBackground(matrices);
         DrawContext context = new DrawContext(matrices);
         GuiPalette.panel(context, left, top, left + 280, top + 122);
-        GuiPalette.input(context, left + 10, top + 43, 260, 24);
+        GuiPalette.textInput(context, left + 10, top + 43, 260, 24);
         super.render(matrices, mouseX, mouseY, delta);
         matrices.push();
         matrices.translate(width / 2.0f, top + 12.0f, 0.0f);

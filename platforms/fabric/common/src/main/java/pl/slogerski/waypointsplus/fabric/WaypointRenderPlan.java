@@ -32,7 +32,7 @@ final class WaypointRenderPlan {
     private long cachedRevision = Long.MIN_VALUE;
     private long cachedLayoutRevision = Long.MIN_VALUE;
     private String cachedServerKey, cachedProfile, cachedDimension;
-    private boolean cachedCrossDimensionWaypoints, cachedHasIcons;
+    private boolean cachedCrossDimensionWaypoints;
     private int cachedSmartDistance;
     private float cachedScale;
     private boolean showDistance, showCoordinates, metersOnly, polish;
@@ -98,7 +98,6 @@ final class WaypointRenderPlan {
         for (PresetBatch batch : previous.values()) batch.close();
         classic.clear(); stacks.clear(); candidates.clear(); refresh.reset();
         waypoints = List.copyOf(prepared);
-        cachedHasIcons = presets.values().stream().anyMatch(batch -> batch.preset.icon);
         cachedRevision = store.waypointRevision();
         cachedLayoutRevision = layoutRevision;
         cachedServerKey = serverKey; cachedProfile = profile; cachedDimension = dimension;
@@ -112,8 +111,9 @@ final class WaypointRenderPlan {
             batch.visible.clear();
             batch.stackNeeded = false;
         }
+        for (SmartStack stack : stacks) stack.memberHovered = false;
         projection.billboards(pose, rotation, flipX);
-        boolean grouping = settings.smartWaypoints && WaypointGrouping.canGroup(waypoints.size(), cachedHasIcons);
+        boolean grouping = settings.smartWaypoints && WaypointGrouping.canGroup(waypoints.size());
         boolean layoutChanged = showDistance != settings.showDistance || showCoordinates != settings.showCoordinates
                 || metersOnly != settings.metersOnly || polish != "pl".equals(settings.language);
         if (layoutChanged || cachedSmartDistance != settings.smartDistance || cachedScale != settings.scale
@@ -128,7 +128,7 @@ final class WaypointRenderPlan {
         }
         double threshold = (double) settings.smartDistance * settings.smartDistance;
         int eligible = 0;
-        boolean anyIcon = false;
+        boolean visibilityChanged = false;
         for (PreparedWaypoint point : waypoints) {
             point.compact = point.updated = false;
             DisplayTarget target = point.target;
@@ -143,36 +143,41 @@ final class WaypointRenderPlan {
             point.scale = 0.025f * settings.scale * (float) Math.max(1, Math.min(distance, MAX_BILLBOARD_DISTANCE) / 10);
             if (!point.initialized || layoutChanged) update(point, settings);
             point.visible = project(point, point.label);
-            boolean far = grouping && point.visible && point.playerDistanceSquared > threshold;
-            if (far != point.eligible) refresh.membershipChanged();
-            point.eligible = far;
-            if (!far) continue;
+            point.hoveredMember = point.visible && point.stack != null && point.stack.expanded && projection.containsCenter();
+            if (point.hoveredMember) point.stack.memberHovered = true;
+            boolean far = grouping && point.playerDistanceSquared > threshold;
+            if (far != point.distant && (point.visible || point.stack != null)) refresh.membershipChanged();
+            point.distant = far;
+            point.eligible = far && point.visible;
+            visibilityChanged |= point.eligible != point.candidate;
+            if (!point.eligible) continue;
             eligible++;
-            anyIcon |= point.hasIcon();
             point.screenX = (projection.left + projection.right) * 0.5f;
             point.screenY = (projection.top + projection.bottom) * 0.5f;
         }
 
-        grouping = WaypointGrouping.canGroup(eligible, anyIcon);
+        grouping = WaypointGrouping.canGroup(eligible);
         if (grouping && !stacks.isEmpty()) {
             for (PreparedWaypoint point : waypoints) {
-                if (point.stack != null && point.movedWithinStack()) {
+                if (point.stack != null && point.eligible && point.stack.anchor.eligible && point.movedWithinStack()) {
                     refresh.membershipChanged();
                     break;
                 }
             }
         }
-        if (refresh.due(grouping, System.nanoTime())) rebuild(settings);
+        if (refresh.due(grouping, visibilityChanged, System.nanoTime())) rebuild(settings, eligible);
         else if (!grouping && !stacks.isEmpty()) clearStacks();
 
         for (SmartStack stack : stacks) {
             stack.icons.clear();
             stack.nearest = null;
+            stack.size = 0;
         }
         for (PreparedWaypoint point : waypoints) {
             if (!point.visible) continue;
             SmartStack stack = point.stack;
             if (stack != null) {
+                stack.size++;
                 if (stack.nearest == null || point.playerDistanceSquared < stack.nearest.playerDistanceSquared) {
                     stack.nearest = point;
                 }
@@ -184,14 +189,37 @@ final class WaypointRenderPlan {
         }
 
         int maxStackIcons = 0;
+        boolean expanded = false;
         for (SmartStack stack : stacks) {
             int size = stack.icons.size();
-            if (size == 0) continue;
+            PreparedWaypoint representative = stack.representative = size == 0 ? stack.nearest : stack.icons.get(0);
+            if (representative == null) {
+                stack.expanded = false;
+                continue;
+            }
+            if (!WaypointGrouping.canGroup(stack.size)) {
+                stack.expanded = expanded = true;
+                stack.icons.clear();
+                continue;
+            }
+            WaypointLabel label = groupLabel(representative, stack.nearest, stack.size, settings);
+            stack.expanded = stack.memberHovered || hovered(representative, label, size);
+            if (stack.expanded) {
+                expanded = true;
+                stack.icons.clear();
+                continue;
+            }
             maxStackIcons = Math.max(maxStackIcons, size);
             for (int i = 0; i < size; i++) stack.icons.get(i).batch.stackNeeded = true;
-            PreparedWaypoint icon = stack.representative = stack.icons.get(0);
-            icon.compact = true;
-            submit(icon, groupLabel(icon, stack.nearest, stack.size, settings));
+            representative.compact = true;
+            submit(representative, label);
+        }
+        if (expanded) {
+            for (PreparedWaypoint point : waypoints) {
+                if (!point.visible || point.stack == null || !point.stack.expanded) continue;
+                update(point, settings);
+                submit(point, point.label);
+            }
         }
         return maxStackIcons;
     }
@@ -207,6 +235,18 @@ final class WaypointRenderPlan {
                 label.visualRight(), label.visualBottom());
     }
 
+    private boolean hovered(PreparedWaypoint point, WaypointLabel label, int iconCount) {
+        float top = label.visualTop(), right = label.visualRight();
+        if (iconCount > 1) {
+            float scale = GROUP_LAYOUT.iconScale;
+            float offset = WaypointIconStack.offset(iconCount - 1, scale);
+            top = Math.min(top, label.iconY() - offset);
+            right = Math.max(right, label.iconX() + 16 * scale + offset);
+        }
+        return projection.project(point.x, point.y, point.z, point.scale, label.visualLeft(), top, right, label.visualBottom())
+                && projection.containsCenter();
+    }
+
     private void submit(PreparedWaypoint point, WaypointLabel label) {
         projection.matrix(label.matrix, point.x, point.y, point.z, point.scale);
         if (point.batch == null) classic.add(point);
@@ -218,11 +258,12 @@ final class WaypointRenderPlan {
         for (PreparedWaypoint point : waypoints) point.stack = null;
     }
 
-    private void rebuild(WaypointSettings settings) {
+    private void rebuild(WaypointSettings settings, int eligible) {
         clearStacks();
         candidates.clear();
-        groups.begin(projection.width(), projection.height(), waypoints.size(), settings.smartDistance);
+        groups.begin(projection.width(), projection.height(), eligible, settings.smartDistance);
         for (PreparedWaypoint point : waypoints) {
+            point.candidate = point.eligible;
             if (!point.eligible) continue;
             update(point, settings);
             if (!project(point, point.label)) continue;
@@ -247,25 +288,30 @@ final class WaypointRenderPlan {
             if (!groups.collapsed(id)) continue;
             PreparedWaypoint anchor = candidates.get(groups.representativeIndex(id));
             if (anchor.stack == null) {
-                anchor.stack = new SmartStack(anchor, groups.groupSize(id));
+                anchor.stack = new SmartStack(anchor);
                 stacks.add(anchor.stack);
             }
             point.stack = anchor.stack;
+            point.stack.memberHovered |= point.hoveredMember;
             point.offsetX = point.screenX - anchor.screenX;
             point.offsetY = point.screenY - anchor.screenY;
         }
     }
 
     private WaypointLabel groupLabel(PreparedWaypoint point, PreparedWaypoint nearest, int count, WaypointSettings settings) {
-        if (point.smartLabel == null || point.smartLabelSource != nearest || point.smartLabelCount != count) {
+        if (point.smartLabel == null || point.smartLabelSource != nearest || point.smartLabelCount != count
+                || point.smartLabelPolish != polish) {
             Waypoint original = nearest.waypoint;
-            Waypoint grouped = new Waypoint(original.id(), original.name() + " (" + count + ")",
+            String name = original.name() + (point.hasIcon() ? " (" + count + ")"
+                    : " (+ " + WaypointCountText.others(count - 1, polish) + ")");
+            Waypoint grouped = new Waypoint(original.id(), name,
                     original.serverKey(), original.profile(), original.dimension(), original.x(), original.y(),
                     original.z(), original.colorArgb());
             DisplayTarget target = nearest.target;
-            point.smartLabel = new WaypointLabel(grouped, target.x, target.y, target.z, GROUP_LAYOUT);
+            point.smartLabel = new WaypointLabel(grouped, target.x, target.y, target.z, point.hasIcon() ? GROUP_LAYOUT : null);
             point.smartLabelSource = nearest;
             point.smartLabelCount = count;
+            point.smartLabelPolish = polish;
         }
         updater.update(point.smartLabel, settings, Math.sqrt(nearest.playerDistanceSquared));
         return point.smartLabel;
@@ -286,7 +332,7 @@ final class WaypointRenderPlan {
         WaypointLabel smartLabel;
         PreparedWaypoint smartLabelSource;
         SmartStack stack;
-        boolean initialized, visible, eligible, compact, updated;
+        boolean initialized, visible, distant, eligible, candidate, compact, updated, smartLabelPolish, hoveredMember;
         int group, smartLabelCount;
         double playerDistanceSquared;
         float x, y, z, scale, screenX, screenY, offsetX, offsetY;
@@ -308,12 +354,12 @@ final class WaypointRenderPlan {
     static final class SmartStack {
         final WaypointIconStack<PreparedWaypoint> icons = new WaypointIconStack<>(point -> point.playerDistanceSquared);
         final PreparedWaypoint anchor;
-        final int size;
+        int size;
         PreparedWaypoint representative, nearest;
+        boolean expanded, memberHovered;
 
-        SmartStack(PreparedWaypoint anchor, int size) {
+        SmartStack(PreparedWaypoint anchor) {
             this.anchor = anchor;
-            this.size = size;
         }
     }
 

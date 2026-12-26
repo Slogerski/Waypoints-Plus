@@ -200,7 +200,7 @@ final class WaypointSettingsScreen extends Screen {
             super.renderBackground(context, mouseX, mouseY, delta);
         }
         int bottom = virtualProfile ? top + 150 : top + 250;
-        GuiPalette.panel(context, left, top, left + 300, bottom);
+        GuiPalette.panelOutline(context, left, top, left + 300, bottom);
         if (hasTopDonatePanelSpace()) drawTopDonate(context);
         super.render(context, mouseX, mouseY, delta);
         drawLargeTitle(context, textRenderer, getTitle(), width / 2.0f, top + 7.0f);

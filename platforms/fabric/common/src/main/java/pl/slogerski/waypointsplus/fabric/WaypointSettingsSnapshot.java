@@ -17,7 +17,13 @@ record WaypointSettingsSnapshot(
         int backgroundArgb,
         int markerTintPercent,
         boolean smartWaypoints,
-        int smartDistance
+        int smartDistance,
+        WaypointSettings.ShaderMode shaderMode,
+        boolean waypointGlow,
+        boolean laserGlow,
+        int glowIntensity,
+        int glowRadius,
+        int glowDistance
 ) {
     static WaypointSettingsSnapshot capture(WaypointSettings settings) {
         return new WaypointSettingsSnapshot(
@@ -37,7 +43,13 @@ record WaypointSettingsSnapshot(
                 settings.backgroundArgb,
                 settings.markerTintPercent,
                 settings.smartWaypoints,
-                settings.smartDistance
+                settings.smartDistance,
+                settings.shaderMode,
+                settings.waypointGlow,
+                settings.laserGlow,
+                settings.glowIntensity,
+                settings.glowRadius,
+                settings.glowDistance
         );
     }
 
@@ -59,5 +71,11 @@ record WaypointSettingsSnapshot(
         settings.markerTintPercent = markerTintPercent;
         settings.smartWaypoints = smartWaypoints;
         settings.smartDistance = smartDistance;
+        settings.shaderMode = shaderMode;
+        settings.waypointGlow = waypointGlow;
+        settings.laserGlow = laserGlow;
+        settings.glowIntensity = glowIntensity;
+        settings.glowRadius = glowRadius;
+        settings.glowDistance = glowDistance;
     }
 }

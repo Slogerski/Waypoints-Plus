@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import pl.slogerski.waypointsplus.core.Waypoint;
 
 import java.util.ArrayList;
@@ -23,7 +22,7 @@ final class WaypointPresetTransfer {
 
     static String exportText(List<Waypoint> waypoints) {
         if (waypoints.isEmpty() || waypoints.size() > 10000) throw new IllegalArgumentException();
-        JsonObject root = JsonParser.parseString(WaypointTransfer.exportText(waypoints)).getAsJsonObject();
+        JsonObject root = WaypointTransfer.exportJson(waypoints);
         JsonObject presets = new JsonObject();
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < waypoints.size(); i++) {
@@ -46,8 +45,8 @@ final class WaypointPresetTransfer {
     }
 
     static Payload importText(String text) {
-        List<WaypointTransfer.Entry> entries = WaypointTransfer.importText(text);
-        JsonObject root = JsonParser.parseString(text).getAsJsonObject();
+        JsonObject root = WaypointTransfer.parse(text);
+        List<WaypointTransfer.Entry> entries = WaypointTransfer.entries(root);
         Map<String, String> names = new LinkedHashMap<>();
         if (root.has("presets")) {
             if (!root.get("presets").isJsonObject()) throw new IllegalArgumentException();
@@ -55,7 +54,7 @@ final class WaypointPresetTransfer {
             if (presets.size() > 67) throw new IllegalArgumentException();
             for (var entry : presets.entrySet()) {
                 String name = string(entry.getValue());
-                if (!validId(entry.getKey()) || name.isBlank() || name.length() > 64
+                if (!Waypoint.validPresetId(entry.getKey()) || name.isBlank() || name.length() > 64
                         || name.chars().anyMatch(Character::isISOControl)) throw new IllegalArgumentException();
                 names.put(entry.getKey(), name);
             }
@@ -64,7 +63,7 @@ final class WaypointPresetTransfer {
         for (JsonElement element : root.getAsJsonArray("waypoints")) {
             JsonObject value = element.getAsJsonObject();
             String preset = value.has("preset") ? string(value.get("preset")) : "default";
-            if (!validId(preset)) throw new IllegalArgumentException();
+            if (!Waypoint.validPresetId(preset)) throw new IllegalArgumentException();
             String item = value.has("item") ? string(value.get("item")) : "";
             if (item.length() > 256) throw new IllegalArgumentException();
             if (!item.isEmpty() && !WaypointPresetStore.validItem(item)) item = "";
@@ -76,10 +75,6 @@ final class WaypointPresetTransfer {
     private static String string(JsonElement value) {
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) throw new IllegalArgumentException();
         return value.getAsString();
-    }
-
-    private static boolean validId(String id) {
-        return id != null && id.matches("default|[0-9a-fA-F-]{36}");
     }
 
     record Selection(String preset, String item) { }

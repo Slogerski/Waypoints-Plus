@@ -43,6 +43,7 @@ final class WaypointTextShaders {
         }
     };
     private int cachedGeneration = -1;
+    private boolean overlay;
 
     static void reload(ResourceManager manager) {
         try (var packs = manager.streamResourcePacks()) {
@@ -52,7 +53,8 @@ final class WaypointTextShaders {
         resourceGeneration++;
     }
 
-    void beginFrame() {
+    void beginFrame(boolean overlay) {
+        this.overlay = overlay;
         int generation = resourceGeneration;
         if (cachedGeneration != generation) {
             layers.clear();
@@ -63,7 +65,7 @@ final class WaypointTextShaders {
 
     void submit(TextRenderer renderer, MatrixStack matrices, RenderCommandQueue queue,
                 OrderedText text, float x, float y, int color, int light) {
-        if (!serverShaders) {
+        if (!serverShaders && !overlay) {
             queue.submitText(matrices, x, y, text, false,
                     TextRenderer.TextLayerType.SEE_THROUGH, light, color, 0, 0);
             return;

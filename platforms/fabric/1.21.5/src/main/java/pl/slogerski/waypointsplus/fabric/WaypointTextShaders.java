@@ -38,18 +38,18 @@ final class WaypointTextShaders implements VertexConsumerProvider {
         resourceGeneration++;
     }
 
-    VertexConsumerProvider current(VertexConsumerProvider provider) {
+    VertexConsumerProvider current(VertexConsumerProvider provider, boolean overlay) {
         delegate = provider;
-        return current();
+        return current(overlay);
     }
 
-    VertexConsumerProvider current() {
+    private VertexConsumerProvider current(boolean overlay) {
         int generation = resourceGeneration;
         if (cachedGeneration != generation) {
             layers.clear();
             cachedGeneration = generation;
         }
-        return serverShaders ? this : delegate;
+        return overlay || serverShaders ? this : delegate;
     }
 
     @Override

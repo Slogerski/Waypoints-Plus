@@ -9,14 +9,16 @@ if (platformSpec.mappingType != "official") {
 }
 
 def minecraftVersion = platformSpec.minecraft ?: platformSpec.gameVersions.first()
-def minecraftRequirement = platformSpec.gameVersions.first()
+def minecraftRequirement = platformSpec.gameVersions.size() == 1
+    ? platformSpec.gameVersions.first()
+    : ">=${platformSpec.gameVersions.first()} <=${platformSpec.gameVersions.last()}"
 def javaVersion = platformSpec.java as Integer
 def fabricLoaderVersion = platformSpec.fabricLoader as String
 def codeFamilies = [
     "26.1.2": "official-26.1",
     "26.2": "official-26.2",
     "26.3": "official-26.2",
-    "26.4": "official-26.2"
+    "26.4-26.4.1": "official-26.2"
 ]
 if (!codeFamilies.containsKey(platformSpec.id)) {
     throw new GradleException("No explicit code family for ${platformSpec.id}")
@@ -41,7 +43,7 @@ sourceSets {
         java.srcDir(rootProject.file("platforms/fabric/icon-backends/official/src/main/java"))
         resources.srcDir(rootProject.file("platforms/fabric/common/src/main/resources"))
         java.srcDir(rootProject.file("platforms/fabric/${codeFamilies[platformSpec.id]}/src/main/java"))
-        if (platformSpec.id != "26.4") {
+        if (platformSpec.id != "26.4-26.4.1") {
             java.srcDir(rootProject.file("platforms/fabric/official-legacy/src/main/java"))
         }
         java.srcDir(rootProject.file("platforms/fabric/remote-texture/official/src/main/java"))

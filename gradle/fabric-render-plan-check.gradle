@@ -17,3 +17,15 @@ tasks.register("verifyRenderPlan", JavaExec) {
 tasks.named("check") {
     dependsOn(tasks.named("verifyRenderPlan"))
 }
+
+if (project.name in ["fabric-1.21.6", "fabric-1.21.8", "fabric-1.21.11"]) {
+    sourceSets.renderPlanCheck.java.srcDir(rootProject.file("platforms/fabric/1.21.8/src/shaderCheck/java"))
+    tasks.register("verifyShaderGlow", JavaExec) {
+        group = "verification"
+        description = "Checks shader glow geometry and opacity."
+        dependsOn(tasks.named("renderPlanCheckClasses"))
+        classpath = sourceSets.renderPlanCheck.runtimeClasspath
+        mainClass = "pl.slogerski.waypointsplus.fabric.ShaderGlowCheck"
+    }
+    tasks.named("check") { dependsOn(tasks.named("verifyShaderGlow")) }
+}

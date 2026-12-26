@@ -42,6 +42,7 @@ final class WaypointHudRenderer {
     private WaypointHudRenderer() { }
 
     static void register() {
+        IrisSupport.initialize();
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {
                     @Override public Identifier getFabricId() {
@@ -64,6 +65,7 @@ final class WaypointHudRenderer {
     }
 
     private static void clearCache() {
+        ShaderFrame.clear();
         PLAN.clear();
         WaypointPresetIcon.clearLayers();
     }
@@ -89,6 +91,8 @@ final class WaypointHudRenderer {
         String profile = store.activeProfile(serverKey);
         PLAN.prepare(store, serverKey, profile, dimension, settings.crossDimensionWaypoints);
         if (PLAN.waypoints.isEmpty()) return;
+        boolean shaders = !VULKAN_RENDERER && IrisSupport.active();
+        if (shaders && IrisSupport.shadowPass()) return;
         Camera camera = context.camera();
         Vec3d cameraPos = camera.getPos();
         VertexConsumerProvider.Immediate buffers = client.getBufferBuilders().getEntityVertexConsumers();
@@ -98,7 +102,7 @@ final class WaypointHudRenderer {
                 ? LaserVisibility.fromCamera(camera.getYaw(), camera.getPitch(), cameraPos.x, cameraPos.y, cameraPos.z,
                         bottomY, topY) : null;
         boolean hasLasers = false;
-        if (laserView != null) {
+        if (!shaders && laserView != null) {
             for (PreparedWaypoint prepared : PLAN.waypoints) {
                 DisplayTarget target = prepared.target;
                 if (laserView.isPotentiallyVisible(target.x, target.z)) {
@@ -114,10 +118,23 @@ final class WaypointHudRenderer {
                 cameraPos.x, cameraPos.y, cameraPos.z,
                 client.player.getX(), client.player.getY(), client.player.getZ());
         if (hasLasers) buffers.draw(RenderLayer.getDebugQuads());
-        renderLabels(client, buffers, maxStackIcons);
+        boolean overlay = shaders && settings.shaderMode != WaypointSettings.ShaderMode.INTEGRATED;
+        if (overlay) {
+            MatrixStack beamMatrices = new MatrixStack();
+            beamMatrices.peek().getPositionMatrix().set(matrices.peek().getPositionMatrix());
+            ShaderFrame.defer(client.world, () -> client.world,
+                    context.projectionMatrix(), RenderSystem.getModelViewMatrix(),
+                    ShaderProjection::render, LIFECYCLE, CLEAR_CACHE,
+                    laserView == null ? null : () -> ShaderBeams.draw(PLAN, beamMatrices, buffers, cameraPos, laserView, settings, bottomY, topY, true),
+                    () -> renderLabels(client, buffers, maxStackIcons, settings, true));
+            return;
+        }
+        if (shaders) ShaderBeams.draw(PLAN, matrices, buffers, cameraPos, laserView, settings, bottomY, topY, false);
+        renderLabels(client, buffers, maxStackIcons, settings, shaders);
     }
 
-    private static void renderLabels(MinecraftClient client, VertexConsumerProvider.Immediate buffers, int maxStackIcons) {
+    private static void renderLabels(MinecraftClient client, VertexConsumerProvider.Immediate buffers, int maxStackIcons,
+                                     WaypointSettings settings, boolean shaders) {
         boolean visible = !PLAN.classic.isEmpty();
         for (PresetBatch batch : PLAN.presets.values()) visible |= !batch.visible.isEmpty();
         if (!visible) return;
@@ -137,7 +154,8 @@ final class WaypointHudRenderer {
                 builder.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
                 panels = builder;
             }
-            for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawPanel(panels);
+            if (shaders) ShaderGlow.draw(PLAN, settings, (label, color, radius) -> WaypointGlow.marker(panels, label, color, radius));
+            for (PreparedWaypoint prepared : PLAN.classic) prepared.renderLabel().drawPanel(panels);
             for (PresetBatch batch : PLAN.presets.values()) {
                 for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawPanel(panels);
             }
@@ -151,7 +169,7 @@ final class WaypointHudRenderer {
                     break;
                 }
             }
-            for (PreparedWaypoint prepared : PLAN.classic) prepared.label.drawText(client.textRenderer, textTarget);
+            for (PreparedWaypoint prepared : PLAN.classic) prepared.renderLabel().drawText(client.textRenderer, textTarget);
             for (PresetBatch batch : PLAN.presets.values()) {
                 for (PreparedWaypoint prepared : batch.visible) prepared.renderLabel().drawText(client.textRenderer, textTarget);
             }

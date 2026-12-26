@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "package": "pl.slogerski.waypointsplus.fabric.mixin",
+  "plugin": "pl.slogerski.waypointsplus.fabric.ShaderMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["WaypointRenderMixin"],
+  "injectors": {"defaultRequire": 1}
+}

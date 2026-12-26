@@ -10,7 +10,7 @@ public final class WaypointGrouping {
     private int columns, rows, count, nodeCount, largeHead, stamp;
     private double minimumDistanceSquared;
     private long memberCount;
-    private boolean anyIcon, dirty;
+    private boolean dirty;
     private int[] cellHeads = new int[0];
     private int[] groups = new int[0], sizes = new int[0], icons = new int[0];
     private int[] members = new int[0];
@@ -49,12 +49,11 @@ public final class WaypointGrouping {
         }
         count = 0;
         memberCount = 0;
-        anyIcon = false;
         dirty = false;
     }
 
-    public static boolean canGroup(long members, boolean hasIcon) {
-        return members >= 3 && hasIcon;
+    public static boolean canGroup(long members) {
+        return members >= 3;
     }
 
     public boolean visibleBounds(float l, float t, float r, float b) {
@@ -72,7 +71,6 @@ public final class WaypointGrouping {
                 || distanceSquared <= minimumDistanceSquared || memberCount < 1 || count >= groups.length) return -1;
         int id = count++;
         this.memberCount += memberCount;
-        anyIcon |= icon;
         dirty = true;
         left[id] = l - 1; top[id] = t - 1; right[id] = r + 1; bottom[id] = b + 1;
         centerX[id] = l * 0.5f + r * 0.5f; centerY[id] = t * 0.5f + b * 0.5f;
@@ -93,7 +91,7 @@ public final class WaypointGrouping {
     public void finish() {
         if (!dirty) return;
         dirty = false;
-        if (!canGroup(memberCount, anyIcon)) {
+        if (!canGroup(memberCount)) {
             for (int id = 0; id < count; id++) {
                 groups[id] = id;
                 sizes[id] = members[id];
@@ -268,11 +266,14 @@ public final class WaypointGrouping {
     }
 
     public boolean collapsed(int id) {
-        return id >= 0 && id < count && canGroup(sizes[groups[id]], icons[groups[id]] >= 0);
+        return id >= 0 && id < count && canGroup(sizes[groups[id]]);
     }
 
     public boolean representative(int id) { return representativeIndex(id) == id; }
-    public int representativeIndex(int id) { return icons[groups[id]]; }
+    public int representativeIndex(int id) {
+        int anchor = groups[id];
+        return icons[anchor] >= 0 ? icons[anchor] : anchor;
+    }
     public int nearestIndex(int id) { return groups[id]; }
     public int groupSize(int id) { return sizes[groups[id]]; }
     public boolean denseGroup(int id) { return dense[groups[id]]; }
@@ -292,7 +293,7 @@ public final class WaypointGrouping {
     }
 
     public void clear() {
-        memberCount = 0; anyIcon = dirty = false;
+        memberCount = 0; dirty = false;
         columns = rows = count = nodeCount = stamp = 0;
         cellHeads = groups = sizes = icons = members = directSeeds = directCount = order = sorted = queue = depth = firstNode = nodeLength = seen = new int[0];
         largeNext = largePrevious = nodeOwners = nodeCells = nodeNext = nodePrevious = new int[0];

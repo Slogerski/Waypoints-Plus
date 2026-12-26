@@ -444,7 +444,7 @@ final class WaypointPresetEditorScreen extends ScaledScreen {
 
     @Override protected void renderContent(DrawContext context, MatrixStack matrices, int mouseX, int mouseY, float delta) {
         GuiPalette.panel(context, panelLeft, panelTop, panelRight, panelBottom);
-        GuiPalette.input(context, panelLeft + 8, panelTop + 20, Math.min(180, panelRight - panelLeft - 220), 20);
+        GuiPalette.textInput(context, panelLeft + 8, panelTop + 20, Math.min(180, panelRight - panelLeft - 220), 20);
         context.drawTextWithShadow(textRenderer, UiText.get("Preset Name", "Nazwa szablonu"), panelLeft + 8, panelTop + 9, 0xFFE0E0E0);
         context.drawTextWithShadow(textRenderer, "Classic", panelLeft + 198, panelTop + 26, 0xFFAAAAAA);
         context.drawTextWithShadow(textRenderer, UiText.get("Preview", "Podgląd"), canvasLeft, canvasTop - 12, 0xFFE0E0E0);
@@ -461,7 +461,7 @@ final class WaypointPresetEditorScreen extends ScaledScreen {
         context.drawTextWithShadow(textRenderer, Math.round(zoom * 100) + "%", canvasLeft + 4, canvasBottom - 12, 0xFF999999);
         context.enableScissor(propertyLeft, propertyTop, panelRight - 10, propertyBottom);
         int contentTop = propertyTop - (int) Math.round(propertyScroll);
-        for (InputOutline outline : outlines) GuiPalette.input(context, outline.x, contentTop + outline.y, outline.width, 18);
+        for (InputOutline outline : outlines) GuiPalette.textInput(context, outline.x, contentTop + outline.y, outline.width, 18);
         for (PropertyLabel label : labels) context.drawTextWithShadow(textRenderer, label.text, propertyLeft + label.x, contentTop + label.y, label.color);
         for (PropertyWidget entry : properties) if (entry.widget.visible) entry.widget.render(matrices, mouseX, mouseY, delta);
         context.disableScissor();
@@ -472,9 +472,9 @@ final class WaypointPresetEditorScreen extends ScaledScreen {
             context.fill(panelRight - 9, propertyTop, panelRight - 7, propertyBottom, 0x805A5A5A);
             context.fill(panelRight - 10, y, panelRight - 6, y + thumb, 0xFF969696);
         }
-        GuiPalette.input(context, footerScaleX, panelBottom - 24, PresetEditorFooter.SCALE_WIDTH, 20);
+        GuiPalette.textInput(context, footerScaleX, panelBottom - 24, PresetEditorFooter.SCALE_WIDTH, 20);
         for (ClickableWidget widget : fixed) widget.render(matrices, mouseX, mouseY, delta);
-        if (!notice.isEmpty()) context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(notice, panelRight - panelLeft - 20), panelLeft + 8, panelBottom - 35, 0xFFCEB36F);
+        if (!notice.isEmpty()) context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(notice, panelRight - panelLeft - 20), panelLeft + 8, panelBottom - 35, 0xFFFFFF55);
     }
 
     private boolean resizeMode() {

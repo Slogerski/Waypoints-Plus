@@ -49,7 +49,7 @@ final class PresetActionsScreen extends ScaledScreen {
     @Override protected void renderContent(DrawContext context, int mouseX, int mouseY, float delta) {
         GuiPalette.panel(context, left, top, left + panelWidth, top + 150);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, top + 11, 0xFFE0E0E0);
-        context.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(preset.displayName(), panelWidth - 28), width / 2, top + 27, 0xFFCEB36F);
+        context.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(preset.displayName(), panelWidth - 28), width / 2, top + 27, 0xFFFFFF55);
         String hint = failed ? UiText.get("Could not save the preset preference.", "Nie udało się zapisać ustawienia.")
                 : UiText.get("Applies to new waypoints only.", "Dotyczy tylko nowych waypointów.");
         context.drawCenteredTextWithShadow(textRenderer, hint, width / 2, top + 98, failed ? 0xFFFFA0A0 : 0xFFAAAAAA);

@@ -67,3 +67,20 @@ tasks.register("verifyLanguageSettings", JavaExec) {
 dependencies {
     implementation include("org.joml:joml:1.10.9")
 }
+
+sourceSets.renderPlanCheck.java.srcDir("src/shaderCheck/java")
+
+tasks.register("verifyShaderCompatibility", JavaExec) {
+    group = "verification"
+    description = "Verifies optional OptiFine and Iris detection and legacy matrix conversion."
+    dependsOn(tasks.named("renderPlanCheckClasses"))
+    classpath = sourceSets.renderPlanCheck.runtimeClasspath
+    mainClass = "pl.slogerski.waypointsplus.fabric.ShaderCompatibilityCheck"
+    if (providers.gradleProperty("optifineCache").isPresent()) {
+        args(providers.gradleProperty("optifineCache").get())
+    }
+}
+
+tasks.named("check") {
+    dependsOn(tasks.named("verifyShaderCompatibility"))
+}

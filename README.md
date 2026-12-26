@@ -60,9 +60,11 @@ Presets are shared across your servers, worlds and profiles. Individual waypoint
 
 **Waypoint Grouping** combines overlapping distant waypoints into a compact marker instead of leaving a pile of labels on screen.
 
-Groups use the Designed layout, show the nearest waypoint's name and include the number of locations in the group. Text-only waypoints can join groups containing icon waypoints.
+Groups with icons use the Designed layout and display up to four stacked icons. Groups without icons use the lightweight Fastest layout, for example **Home (+ 23 others)** for a group of 24. Both show the nearest waypoint's name. Distance and coordinates follow your visibility settings.
 
-Enable **Waypoint Grouping** in Advanced Settings and adjust **Grouping Distance**, which defaults to 250 blocks. Nearby waypoints remain separate, and grouping never deletes or merges your saved waypoint data.
+Aim at a group to temporarily show its individual waypoints. Move the crosshair away from the group and its revealed markers to collapse it. No keybind is required, and grouping continues normally while viewing a group or sneaking.
+
+**Waypoint Grouping** is enabled by default. Adjust **Grouping Distance** in Advanced Settings; it defaults to 250 blocks. Nearby waypoints remain separate, and grouping never deletes or merges your saved waypoint data.
 
 </details>
 
@@ -89,6 +91,8 @@ The dedicated death profile is created when needed. Turning the feature off stop
 <summary><strong>Managing and sharing waypoints</strong></summary>
 
 Edit, delete or select multiple waypoints from one screen. Filter the list by dimension, including custom dimensions used by servers.
+
+The manager shows the newest waypoints first. Filter names as you type, with or without a dimension filter. The bottom bar always sits 8 GUI pixels above the screen edge, even in an empty profile. The list uses the space above it and scrolls when needed. Profile controls, import, export and the bottom buttons stay in place while you scroll.
 
 Export selected waypoints to the clipboard so another player can import them into their active profile. Custom dimensions can be preserved or mapped to another dimension. If an imported waypoint uses a preset that is missing locally, you can choose a replacement.
 
@@ -169,10 +173,13 @@ Before streaming or sharing screenshots, remember that names, landmarks and wayp
 | Create Waypoint From Clipboard | Unassigned |
 | Copy Current Position | Unassigned |
 | Toggle Waypoint Visibility | Unassigned |
+| Toggle Waypoint Grouping | Unassigned |
 
 Change these in Minecraft's **Controls** menu.
 
 **Toggle Waypoint Visibility** hides all waypoint markers and beams until you press the key again or leave the world. Only the key assignment is saved.
+
+**Toggle Waypoint Grouping** switches grouping on or off using the same option as Advanced Settings. This choice is saved.
 
 </details>
 

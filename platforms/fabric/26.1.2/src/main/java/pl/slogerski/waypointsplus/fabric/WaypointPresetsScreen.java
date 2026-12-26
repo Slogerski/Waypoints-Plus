@@ -81,7 +81,7 @@ final class WaypointPresetsScreen extends ScaledScreen {
     }
 
     @Override protected void extractContent(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        GuiPalette.panel(context, left, top, left + 344, top + 256);
+        GuiPalette.panelOutline(context, left, top, left + 344, top + 256);
         context.enableScissor(left + 4, viewportTop(), left + 334, viewportBottom());
         int addY = viewportTop() + 8 - (int) Math.round(scroll);
         GuiPalette.inputOutline(context, left + 17, addY, left + 327, addY + 22);
@@ -163,8 +163,6 @@ final class WaypointPresetsScreen extends ScaledScreen {
         draggingScrollbar = false;
         return super.releaseContent(x, y, button);
     }
-
-    @Override public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) { }
 
     @Override public void onClose() { minecraft.setScreen(parent); }
 

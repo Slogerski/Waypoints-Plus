@@ -27,6 +27,9 @@ final class WaypointProjection {
     int width() { return width; }
     int height() { return height; }
     boolean resized() { return resized; }
+    boolean containsCenter() {
+        return left <= halfWidth && right >= halfWidth && top <= halfHeight && bottom >= halfHeight;
+    }
 
     void billboards(Matrix4fc model, Quaternionfc camera, boolean flipX) {
         pose.set(model);

@@ -1,6 +1,7 @@
 package pl.slogerski.waypointsplus.fabric;
 
 import net.minecraft.client.gui.DrawContext;
+import pl.slogerski.waypointsplus.core.TextInputBackground;
 
 final class GuiPalette {
     private static final int PANEL_FILL_START = 0xCF292929;
@@ -23,15 +24,31 @@ final class GuiPalette {
                 PANEL_FILL_START, PANEL_FILL_END, 180.0, border, border, 180.0);
     }
 
+    static void panelOutline(DrawContext context, int left, int top, int right, int bottom) {
+        outline(context, left, top, right, bottom, PANEL_BORDER, PANEL_BORDER, 180.0);
+    }
+
     static void input(DrawContext context, int x, int y, int width, int height) {
-        gradientPanel(context, x, y, x + width, y + height,
-                INPUT_FILL_START, INPUT_FILL_END, 170.0,
-                INPUT_BORDER_START, INPUT_BORDER_END, 90.0);
+        gradientInput(context, x, y, width, height, INPUT_BORDER_START, INPUT_BORDER_END);
     }
 
     static void input(DrawContext context, int x, int y, int width, int height, int border) {
+        gradientInput(context, x, y, width, height, border, border);
+    }
+
+    static void textInput(DrawContext context, int x, int y, int width, int height) {
+        TextInputBackground.draw(context, x, y, width, height, DrawContext::fill);
+        inputOutline(context, x, y, x + width, y + height);
+    }
+
+    static void textInput(DrawContext context, int x, int y, int width, int height, int border) {
+        TextInputBackground.draw(context, x, y, width, height, DrawContext::fill);
+        outline(context, x, y, x + width, y + height, border, border, 90.0);
+    }
+
+    private static void gradientInput(DrawContext context, int x, int y, int width, int height, int borderStart, int borderEnd) {
         gradientPanel(context, x, y, x + width, y + height,
-                INPUT_FILL_START, INPUT_FILL_END, 170.0, border, border, 90.0);
+                INPUT_FILL_START, INPUT_FILL_END, 170.0, borderStart, borderEnd, 90.0);
     }
 
     static void inputOutline(DrawContext context, int left, int top, int right, int bottom) {

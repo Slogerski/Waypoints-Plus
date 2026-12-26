@@ -197,7 +197,7 @@ final class WaypointSettingsScreen extends WaypointScreen {
 
     @Override public void drawScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         int bottom = virtualProfile ? top + 150 : top + 250;
-        GuiPalette.panel(graphics, left, top, left + 300, bottom);
+        GuiPalette.panelOutline(graphics, left, top, left + 300, bottom);
         if (hasTopDonatePanelSpace()) drawTopDonate(graphics);
         super.drawScreen(graphics, mouseX, mouseY, delta);
         graphics.pose().pushMatrix();

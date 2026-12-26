@@ -1,19 +1,17 @@
 package pl.slogerski.waypointsplus.fabric;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 final class LanguageSettings {
     private static final long RETRY_INTERVAL = 250_000_000L;
     private static final long STARTUP_TIMEOUT = 10_000_000_000L;
     private final Path file;
+    private final DataBackups backups;
     private final OgulniegaLanguage api;
     private String mode;
     private String lastLanguage;
@@ -27,21 +25,37 @@ final class LanguageSettings {
     private long lastAttempt;
 
     LanguageSettings(Path file, String legacyLanguage, boolean savedLanguage, OgulniegaLanguage api) {
+        this(file, legacyLanguage, savedLanguage, api, null);
+    }
+
+    LanguageSettings(Path file, String legacyLanguage, boolean savedLanguage, OgulniegaLanguage api, DataBackups backups) {
         this.file = file;
+        this.backups = backups;
         this.api = api;
         lastLanguage = "pl".equals(legacyLanguage) ? "pl_pl" : "en_us";
         mode = !savedLanguage && api.isPresent() ? "ogulniega" : lastLanguage;
         startupComplete = !api.isPresent();
         try {
-            if (Files.notExists(file)) save();
-            else load();
-        } catch (RuntimeException exception) {
+            if (DataBackups.absent(file)) {
+                if (backups != null) backups.absentFile(file);
+                save();
+            } else {
+                if (Files.size(file) > 4096) throw new IOException("Language settings exceed size limit");
+                byte[] data = DataBackups.read(file);
+                JsonObject object = validate(data);
+                if (backups != null) backups.accepted(file, data, LanguageSettings::check, -1, false);
+                mode = string(object, "mode");
+                lastLanguage = string(object, "lastLanguage");
+            }
+        } catch (IOException | RuntimeException exception) {
             writable = false;
             mode = lastLanguage;
+            if (backups != null) backups.report(file, null, LanguageSettings::check, exception);
         }
     }
 
     String mode() { return mode; }
+    boolean writable() { return writable; }
     String language() { return "pl_pl".equals(lastLanguage) ? "pl" : "en"; }
     boolean isOgulniegaPresent() { return api.isPresent(); }
     boolean isStartupComplete() { return startupComplete; }
@@ -108,28 +122,26 @@ final class LanguageSettings {
         return changed;
     }
 
-    private void load() {
-        try (var input = Files.newInputStream(file)) {
-            byte[] data = input.readNBytes(4097);
-            if (data.length > 4096) throw new IOException("Language settings exceed size limit");
-            JsonObject object = JsonParser.parseString(new String(data, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (!object.has("schemaVersion") || !object.get("schemaVersion").isJsonPrimitive()
-                    || !object.get("schemaVersion").getAsJsonPrimitive().isNumber()
-                    || !"1".equals(object.get("schemaVersion").getAsString())) {
-                throw new IOException("Unsupported language settings schema");
-            }
-            String savedMode = string(object, "mode");
-            String savedLanguage = string(object, "lastLanguage");
-            if ((!"ogulniega".equals(savedMode) && !localLanguage(savedMode)) || !localLanguage(savedLanguage)
-                    || (!"ogulniega".equals(savedMode) && !savedMode.equals(savedLanguage))) {
-                throw new IOException("Invalid language settings");
-            }
-            mode = savedMode;
-            lastLanguage = savedLanguage;
-        } catch (IOException | RuntimeException exception) {
-            writable = false;
-            mode = lastLanguage;
+    private static int check(byte[] data) throws IOException {
+        validate(data);
+        return -1;
+    }
+
+    private static JsonObject validate(byte[] data) throws IOException {
+        if (data.length > 4096) throw new IOException("Language settings exceed size limit");
+        JsonObject object = BackupValidation.parse(data).getAsJsonObject();
+        if (!object.has("schemaVersion") || !object.get("schemaVersion").isJsonPrimitive()
+                || !object.get("schemaVersion").getAsJsonPrimitive().isNumber()
+                || !Integer.toString(SchemaVersion.LANGUAGE).equals(object.get("schemaVersion").getAsString())) {
+            throw new IOException("Unsupported language settings schema");
         }
+        String savedMode = string(object, "mode");
+        String savedLanguage = string(object, "lastLanguage");
+        if ((!"ogulniega".equals(savedMode) && !localLanguage(savedMode)) || !localLanguage(savedLanguage)
+                || (!"ogulniega".equals(savedMode) && !savedMode.equals(savedLanguage))) {
+            throw new IOException("Invalid language settings");
+        }
+        return object;
     }
 
     private static String string(JsonObject object, String key) throws IOException {
@@ -142,34 +154,31 @@ final class LanguageSettings {
         return "pl_pl".equals(value) || "en_us".equals(value);
     }
 
+    byte[] data() {
+        JsonObject object = new JsonObject();
+        object.addProperty("schemaVersion", SchemaVersion.LANGUAGE);
+        object.addProperty("mode", mode);
+        object.addProperty("lastLanguage", lastLanguage);
+        return object.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
     private void save() {
         if (!writable) return;
         savePending = true;
-        Path temporary = null;
+        if (backups != null) {
+            savePending = !backups.save(file, data(), LanguageSettings::check);
+            if (backups.writes.conflicted(file)) writable = false;
+            return;
+        }
         try {
             Files.createDirectories(file.getParent());
-            temporary = Files.createTempFile(file.getParent(), "language-", ".tmp");
-            JsonObject object = new JsonObject();
-            object.addProperty("schemaVersion", 1);
-            object.addProperty("mode", mode);
-            object.addProperty("lastLanguage", lastLanguage);
-            Files.writeString(temporary, object.toString(), StandardCharsets.UTF_8);
-            try {
-                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            DataBackups.replace(file, data());
             savePending = false;
             saveReported = false;
         } catch (IOException | RuntimeException exception) {
             if (!saveReported) {
                 saveReported = true;
                 org.slf4j.LoggerFactory.getLogger("Waypoints Plus").warn("Could not save language settings", exception);
-            }
-        } finally {
-            if (temporary != null) {
-                try { Files.deleteIfExists(temporary); }
-                catch (IOException | RuntimeException ignored) { }
             }
         }
     }

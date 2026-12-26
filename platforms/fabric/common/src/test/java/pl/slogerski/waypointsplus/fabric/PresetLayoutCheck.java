@@ -233,18 +233,30 @@ public final class PresetLayoutCheck {
     }
 
     private static void footerLayout() {
-        for (int right : new int[]{394, 620}) {
-            var footer = PresetEditorFooter.layout(0, right, 85, 110);
-            if (footer.resetX() != 8 || footer.resetX() + footer.resetWidth() >= footer.scaleX()
-                    || footer.scaleX() + PresetEditorFooter.SCALE_WIDTH >= footer.saveX()
-                    || footer.saveX() + footer.actionWidth() >= footer.exitX()
-                    || footer.exitX() + footer.actionWidth() >= footer.restoreX()
-                    || footer.restoreX() + footer.restoreWidth() != right - 8) {
-                throw new AssertionError("Footer buttons must not overlap");
+        for (int width = 394; width <= 620; width++) {
+            for (int left : new int[]{0, 7, 100}) {
+                for (int restoreLabelWidth : new int[]{-1, 80, 110}) {
+                    int right = left + width;
+                    var footer = PresetEditorFooter.layout(left, right, 85, restoreLabelWidth);
+                    if (footer.resetX() != left + 8 || footer.resetX() + footer.resetWidth() + 4 != footer.scaleX()
+                            || footer.scaleX() + PresetEditorFooter.SCALE_WIDTH + 8 != footer.restoreX()
+                            || footer.actionWidth() < 46 || footer.actionWidth() > 80
+                            || footer.saveX() + footer.actionWidth() + 8 != footer.exitX()
+                            || footer.exitX() + footer.actionWidth() != right - 8) {
+                        throw new AssertionError("Footer actions must align to the right with an eight-pixel margin");
+                    }
+                    int controlsRight = footer.scaleX() + PresetEditorFooter.SCALE_WIDTH;
+                    if (restoreLabelWidth < 0) {
+                        if (footer.restoreWidth() != 0) throw new AssertionError("Custom presets must not have a factory reset");
+                    } else {
+                        if (footer.restoreWidth() <= 0) throw new AssertionError("Built-in presets must have a factory reset");
+                        controlsRight = footer.restoreX() + footer.restoreWidth();
+                    }
+                    if (controlsRight + 8 > footer.saveX()) {
+                        throw new AssertionError("Left-hand footer controls must not overlap Save");
+                    }
+                }
             }
-        }
-        if (PresetEditorFooter.layout(0, 394, 85, -1).restoreWidth() != 0) {
-            throw new AssertionError("Custom presets should not have a factory reset");
         }
     }
 

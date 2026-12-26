@@ -9,5 +9,6 @@
   "key.waypointsplus.profile_next": "Next Waypoint Profile",
   "key.waypointsplus.quick": "Create Waypoint From Clipboard",
   "key.waypointsplus.copy_position": "Copy Current Position",
-  "key.waypointsplus.toggle_visibility": "Toggle Waypoint Visibility"
+  "key.waypointsplus.toggle_visibility": "Toggle Waypoint Visibility",
+  "key.waypointsplus.toggle_grouping": "Toggle Waypoint Grouping"
 }

@@ -26,6 +26,10 @@ final class WaypointPersistenceCheck {
         var values = List.of(point);
         StringWriter output = new StringWriter();
         codec.write(output, values);
+        DataBackupsCheck.run(output.toString());
+        WaypointFoldersCheck.run(output.toString(), point);
+        SchemaFallbackCheck.run(output.toString());
+        StorageRecoveryCheck.main(new String[0]);
         var loaded = codec.read(new StringReader(output.toString()));
         require(loaded.schema() == WaypointStyleMigration.WAYPOINT_SCHEMA && loaded.waypoints().equals(values));
         String array = gson.toJson(values);
@@ -51,6 +55,30 @@ final class WaypointPersistenceCheck {
                 && original.iconVertical.offset != copy.iconVertical.offset);
 
         checkQueue(point);
+        checkImport(point);
+    }
+
+    private static void checkImport(Waypoint point) {
+        var json = WaypointTransfer.exportJson(List.of(point));
+        require(WaypointPresetTransfer.importText(json.toString()).entries().get(0).x() == point.x());
+        for (String value : List.of("12.9", "2147483648", "-2147483649", "4294967297", "\"123\"", "true")) {
+            var invalid = json.deepCopy();
+            invalid.getAsJsonArray("waypoints").get(0).getAsJsonObject().add("x", com.google.gson.JsonParser.parseString(value));
+            rejectImport(invalid);
+        }
+        var schema = json.deepCopy();
+        schema.addProperty("schemaVersion", 1.1);
+        rejectImport(schema);
+        var preset = json.deepCopy();
+        preset.getAsJsonArray("waypoints").get(0).getAsJsonObject().addProperty("preset", "a".repeat(36));
+        rejectImport(preset);
+    }
+
+    private static void rejectImport(com.google.gson.JsonObject json) {
+        try {
+            WaypointPresetTransfer.importText(json.toString());
+            throw new AssertionError("Invalid import accepted");
+        } catch (IllegalArgumentException expected) { }
     }
 
     private static void checkQueue(Waypoint point) {

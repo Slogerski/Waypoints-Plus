@@ -9,17 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WaypointGroupingTest {
-    @Test void startsAtExactlyThreeEligibleMembersAndOneIcon() {
-        assertFalse(WaypointGrouping.canGroup(2, true));
-        assertFalse(WaypointGrouping.canGroup(1000, false));
-        assertTrue(WaypointGrouping.canGroup(3, true));
+    @Test void startsAtExactlyThreeEligibleMembers() {
+        assertFalse(WaypointGrouping.canGroup(2));
+        assertTrue(WaypointGrouping.canGroup(1000));
+        assertTrue(WaypointGrouping.canGroup(3));
         WaypointGrouping groups = begin(4);
         add(groups, 100, 100, 20, 20, 300, false);
         add(groups, 100, 100, 20, 20, 301, false);
         add(groups, 100, 100, 20, 20, 302, false);
         assertEquals(-1, add(groups, 100, 100, 20, 20, 250, true));
         groups.finish();
-        assertFalse(groups.collapsed(0));
+        assertTrue(groups.collapsed(0));
+        assertEquals(0, groups.representativeIndex(0));
         add(groups, 100, 100, 20, 20, 251, true);
         groups.finish();
         assertEquals(4, groups.groupSize(0));
@@ -118,6 +119,22 @@ class WaypointGroupingTest {
         assertEquals(2, groups.representativeIndex(0));
     }
 
+    @Test void usesNearestMemberForGroupsWithoutIcons() {
+        WaypointGrouping groups = begin(6);
+        add(groups, 100, 100, 20, 20, 500, false);
+        add(groups, 100, 100, 20, 20, 300, false);
+        add(groups, 100, 100, 20, 20, 400, false);
+        for (int i = 0; i < 3; i++) add(groups, 500, 100, 20, 20, 310 + i, true);
+        groups.finish();
+        for (int i = 0; i < 3; i++) {
+            assertTrue(groups.collapsed(i));
+            assertEquals(3, groups.groupSize(i));
+            assertEquals(1, groups.nearestIndex(i));
+            assertEquals(1, groups.representativeIndex(i));
+            assertEquals(3, groups.representativeIndex(i + 3));
+        }
+    }
+
     @Test void mergesDenseStacksWithinTheSameArea() {
         WaypointGrouping groups = begin(6);
         for (int i = 0; i < 3; i++) add(groups, 100, 100, 10, 10, 300 + i, true);
@@ -137,11 +154,12 @@ class WaypointGroupingTest {
         assertEquals(3, groups.groupSize(0));
     }
 
-    @Test void requiresThreeMembersAndAnIcon() {
+    @Test void requiresThreeMembersWithoutRequiringAnIcon() {
         WaypointGrouping groups = begin(3);
         for (int i = 0; i < 3; i++) add(groups, 100, 100, 20, 20, 300 + i, false);
         groups.finish();
-        assertFalse(groups.collapsed(0));
+        assertTrue(groups.collapsed(0));
+        assertEquals(0, groups.representativeIndex(2));
         groups.begin(800, 600, 3, 250);
         for (int i = 0; i < 2; i++) add(groups, 100, 100, 20, 20, 300 + i, true);
         groups.finish();
@@ -164,12 +182,15 @@ class WaypointGroupingTest {
 
     @Test void handlesTenThousandOverlappingWaypoints() {
         assertTimeout(Duration.ofSeconds(2), () -> {
-            WaypointGrouping groups = begin(10_000);
-            for (int i = 0; i < 10_000; i++) add(groups, 100, 100, 20, 20, 300 + i, true);
-            groups.finish();
-            assertEquals(10_000, groups.groupSize(0));
-            groups.finish();
-            assertEquals(10_000, groups.groupSize(0));
+            for (boolean icon : new boolean[] {false, true}) {
+                WaypointGrouping groups = begin(10_000);
+                for (int i = 0; i < 10_000; i++) add(groups, 100, 100, 20, 20, 300 + i, icon);
+                groups.finish();
+                assertEquals(10_000, groups.groupSize(0));
+                assertTrue(groups.collapsed(0));
+                groups.finish();
+                assertEquals(10_000, groups.groupSize(0));
+            }
         });
     }
 
@@ -247,7 +268,7 @@ class WaypointGroupingTest {
         assertFalse(groups.denseGroup(stack));
     }
 
-    @Test void retainedStacksStillRequireThreeDistantMembersAndAnIcon() {
+    @Test void retainedStacksStillRequireThreeDistantMembers() {
         WaypointGrouping groups = begin(3);
         int valid = groups.add(100, 100, 140, 140, 251 * 251, true, 3, true);
         int tooSmall = groups.add(300, 100, 340, 140, 251 * 251, true, 2, true);
@@ -256,7 +277,8 @@ class WaypointGroupingTest {
         groups.finish();
         assertTrue(groups.collapsed(valid));
         assertFalse(groups.collapsed(tooSmall));
-        assertFalse(groups.collapsed(noIcon));
+        assertTrue(groups.collapsed(noIcon));
+        assertEquals(noIcon, groups.representativeIndex(noIcon));
     }
 
     private static WaypointGrouping begin(int capacity) {

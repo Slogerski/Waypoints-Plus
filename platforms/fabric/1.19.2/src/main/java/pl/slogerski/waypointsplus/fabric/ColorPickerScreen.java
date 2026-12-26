@@ -204,8 +204,8 @@ final class ColorPickerScreen extends Screen {
         if (onWaypointSettings != null) {
             int panelLeft = left + 190;
             GuiPalette.panel(context, panelLeft, 46, panelLeft + 238, 186);
-            GuiPalette.input(context, panelLeft + 10, 68, 190, 24);
-            if ("custom".equals(dimensionMode)) GuiPalette.input(context, left, 242, 300, 24);
+            GuiPalette.textInput(context, panelLeft + 10, 68, 190, 24);
+            if ("custom".equals(dimensionMode)) GuiPalette.textInput(context, left, 242, 300, 24);
         }
         super.render(matrices, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 16, 0xFFFFFFFF);
@@ -360,7 +360,7 @@ final class ColorPickerScreen extends Screen {
         appendColor(colors, "F31F34F0");
         appendColor(colors, "FFAD10BF");
         appendColor(colors, "FFF418D9");
-        appendColor(colors, "FFFF7500");
+        appendColor(colors, "CCDBDBD3");
         return colors.subList(0, Math.min(8, colors.size()));
     }
 

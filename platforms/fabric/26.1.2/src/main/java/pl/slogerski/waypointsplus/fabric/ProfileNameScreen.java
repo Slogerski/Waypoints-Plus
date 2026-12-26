@@ -66,7 +66,7 @@ final class ProfileNameScreen extends Screen {
 
     @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         GuiPalette.panel(graphics, left, top, left + 280, top + 122);
-        GuiPalette.input(graphics, left + 10, top + 43, 260, 24);
+        GuiPalette.textInput(graphics, left + 10, top + 43, 260, 24);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         graphics.pose().pushMatrix();
         graphics.pose().translate(width / 2.0f, top + 12.0f);

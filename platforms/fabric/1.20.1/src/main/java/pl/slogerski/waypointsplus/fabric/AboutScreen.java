@@ -129,7 +129,7 @@ final class AboutScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
-        GuiPalette.panel(context, left, top, left + 300, top + 238);
+        GuiPalette.panelOutline(context, left, top, left + 300, top + 238);
         int avatarX = left + 11, avatarY = top + 35;
         if (!drawImage(context, avatarTexture, avatarX, avatarY, 70, 94)) {
             GuiPalette.input(context, avatarX, avatarY, 70, 94);
